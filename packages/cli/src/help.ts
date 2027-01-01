@@ -96,6 +96,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
   msh work --as <member> [--session id] [--team t --role r]   (inside a member session) wait for and claim your next node
                                (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
   msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
+  msh task <id> --claim <token>   print the whole task of that assignment (subagents run this first)
   msh release <id>...          put claimed nodes back in the queue
   msh release <id> --claim <token>  release only that assignment
   msh unlock --corrupt-worker  clear only a damaged worker.pid after confirming all workers stopped

@@ -54,7 +54,7 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
     title: subagentTitle(task),
     ...(c.model ? { model: c.model } : {}),
     ...(!own && c.effort ? { reasoning_effort: c.effort } : {}),
-    message: task.prompt,
+    message: task.brief,
   };
 }
 

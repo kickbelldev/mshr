@@ -22,6 +22,8 @@ import {
   finishCommands,
   listFiles,
   takeNextStep,
+  handedPrompt,
+  readyLeadNodes,
   NEXT_WAIT_MS,
   type ClaimedClientTask,
 } from "@mshr/core";
@@ -45,6 +47,14 @@ export const agentCommands: Record<string, CommandHandler> = {
   },
 
   task({ rest, values, out, requireStore }) {
+    // 넘겨받은 서브에이전트: 배정을 쥔 동안 자기 할 일을 그대로 꺼낸다.
+    if (values.claim !== undefined) {
+      const id = needId(rest);
+      const prompt = handedPrompt(requireStore(), id, values.claim);
+      if (prompt === undefined) throw new UsageError(`${id} was not handed to a subagent. Without --claim, ${mshCommand("task")} ${id} prints it`);
+      out(prompt.trimEnd(), { id, prompt });
+      return 0;
+    }
     // 멤버 터미널에서는 --as를 생략해도 그 멤버 세션으로 본다 (리드로 보지 않는다).
     const r = taskText(requireStore(), needId(rest), callerOf(values.as, values.session));
     out(r.text, r.data);
@@ -176,7 +186,10 @@ export const agentCommands: Record<string, CommandHandler> = {
       out("no agent node is ready", { task: null });
       return 0;
     }
-    out(renderTask(task), { task, commands: finishCommands(task) });
+    // 리드가 하나를 직접 하는 동안 나머지가 서 있지 않게 한다.
+    const alsoReady = readyLeadNodes(deriveState(store.events()));
+    const beside = alsoReady.length ? `also ready, and can run at the same time: ${listFiles(alsoReady)}. What you do yourself runs one after another. Unless they take under a minute, hand them to subagents before you start on ${task.id}: ${mshCommand("next")} --all --json` : undefined;
+    out([renderTask(task), ...(beside ? ["", beside] : [])].join("\n"), { task, commands: finishCommands(task), ...(beside ? { alsoReady, hint: beside } : {}) });
     return 0;
   },
 

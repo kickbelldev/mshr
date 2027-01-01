@@ -613,11 +613,13 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
     const readers = agents.filter(([, n]) => (n.needs ?? []).includes(id)).map(([a]) => a);
     if (readers.length > 0) out.push({ node: id, message: `fingerprint: exit hides this node's output from ${readers.join(", ")}, which read it: they will not rerun when the output changes but the exit code does not. Drop fingerprint here.` });
   }
-  // agent 노드가 모두 한 줄로 이어져 있으면 동시에 돌 것이 없다. 실행 중에 펼치는 each는 항목마다 노드가 생겨 나란히 돈다.
-  if (agents.length >= 3 && !agents.some(([, n]) => isDynamicEach(n.each))) {
+  // agent 노드가 모두 한 줄로 이어져 있으면 동시에 돌 것이 없고, 작업자마다 새로 시작하고 다시 읽는 시간만 는다(bench/README.md). 실행 중에 펼치는 each는 항목마다 노드가 생겨 나란히 돈다.
+  // 사이에 승인이 있거나 서로 다른 모델이나 팀에게 맡긴 것은 나눈 까닭이 따로 있다.
+  const meant = Object.values(nodes).some((n) => n.approve !== undefined) || new Set(agents.map(([, n]) => JSON.stringify([n.runner, n.model, n.team, n.role]))).size > 1;
+  if (agents.length >= 2 && !meant && !agents.some(([, n]) => isDynamicEach(n.each))) {
     const above = new Map(agents.map(([id]) => [id, ancestors(graph, id)]));
     const ordered = agents.every(([a], i) => agents.slice(i + 1).every(([b]) => above.get(a)!.has(b) || above.get(b)!.has(a)));
-    if (ordered) out.push({ message: `the ${agents.length} agent nodes can only run one at a time; split independent work so it does not wait on each other` });
+    if (ordered) out.push({ message: `the ${agents.length} agent nodes can only run one at a time, so this takes longer than one agent doing all of it: each worker starts anew and reads everything again. If parts do not need each other's results, take out the needs between them. Otherwise make them one agent node, and keep a separate one only for a part that its own check can send back, or a review of mistakes no check would catch` });
   }
   return out;
 }

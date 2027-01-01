@@ -8,7 +8,7 @@ let root: string;
 beforeEach(() => (root = mkdtempSync(join(tmpdir(), "mshr-codex-"))));
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-const task = { id: "impl", title: "Implement", claim: "tok", prompt: "do it\nmsh done impl", model: "deep" };
+const task = { id: "impl", title: "Implement", claim: "tok", prompt: "do it\nmsh done impl", brief: "msh task impl", model: "deep" };
 
 describe("codex connector", () => {
   it("keeps the effort for explicit and fallback mappings", () => {
@@ -23,7 +23,7 @@ describe("codex connector", () => {
       task_name: "impl_ced2_1a76",
       title: "msh impl: Implement",
       reasoning_effort: "high",
-      message: task.prompt,
+      message: task.brief,
     });
   });
 

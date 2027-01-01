@@ -8,7 +8,7 @@ let root: string;
 beforeEach(() => (root = mkdtempSync(join(tmpdir(), "mshr-cc-"))));
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-const task = { id: "impl", title: "Implement", claim: "tok", prompt: "do it\nmsh done impl", model: "fast" };
+const task = { id: "impl", title: "Implement", claim: "tok", prompt: "do it\nmsh done impl", brief: "msh task impl", model: "fast" };
 
 describe("claude-code connector", () => {
   it.each([
@@ -26,7 +26,7 @@ describe("claude-code connector", () => {
       description: "msh impl: Implement",
       model: "haiku",
       run_in_background: true,
-      prompt: task.prompt,
+      prompt: task.brief,
     });
     expect(connector.dispatch({ ...task, model: undefined }, { root })).not.toHaveProperty("model");
     expect(agentModel("deep")).toBe("opus");

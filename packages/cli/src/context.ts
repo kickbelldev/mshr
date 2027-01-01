@@ -17,7 +17,13 @@ export function contextCommand(rest: string[], out: Out): number {
   const graph = graphName();
   const root = graphRoot(process.cwd(), graph) ?? process.cwd();
   const project = projectHere(root, graph);
-  if (!project) throw new UsageError("this folder is not in a project of the mshr app, so it has no shared context");
+  if (!project) {
+    const none = "this folder is not in a project of the mshr app, so it has no shared context";
+    if (action !== undefined) throw new UsageError(none);
+    // 리드는 계획하기 전에 늘 묻는다. 없는 것이 보통이므로 실패가 아니다: 함께 부른 다음 명령이 끊기지 않게 한다.
+    out(`${none}. Go on without it.`, { project: null });
+    return 0;
+  }
   const dir = openContext(project);
   const paths = filesIn(dir).map((file) => file.path);
   const found = (name: string) => {

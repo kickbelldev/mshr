@@ -35,7 +35,9 @@ it("says where the project's folder is, follows its links and renames a note wit
   expect(run(["context", "rename", "쿠폰", "쿠폰 사용"]).stdout).toBe("renamed memory/쿠폰.md to memory/쿠폰 사용.md, and changed 1 link to it\n");
   expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe("존댓말로 쓴다. [[쿠폰 사용]]");
   expect(run(["context", "rename", "쿠폰 사용", "a:b"])).toMatchObject({ status: 2, stderr: expect.stringContaining("cannot have") });
-  expect(run(["context"], base)).toMatchObject({ status: 2, stderr: expect.stringContaining("not in a project") });
+  // 프로젝트가 없는 것은 실패가 아니다: 리드가 다음 명령과 이어서 부른다.
+  expect(run(["context"], base)).toMatchObject({ status: 0, stdout: expect.stringContaining("not in a project") });
+  expect(run(["context", "links", "쿠폰"], base)).toMatchObject({ status: 2, stderr: expect.stringContaining("not in a project") });
 });
 
 it("tells a headless step about the folder, and does not run it again when a note changes", () => {
@@ -56,5 +58,6 @@ it("points the lead and its workers at the folder", () => {
   run(["plan"]);
   run(["run", "--foreground"]);
   expect(run(["next", "a"]).stdout).toContain(`what this project shares: ${dir}`);
-  expect(run(["next", "b", "--client", "claude-code", "--json"]).stdout).toContain("## What this project shares");
+  const { claim } = JSON.parse(run(["next", "b", "--client", "claude-code", "--json"]).stdout).task;
+  expect(run(["task", "b", "--claim", claim]).stdout).toContain("## What this project shares");
 });

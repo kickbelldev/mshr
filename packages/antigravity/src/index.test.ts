@@ -8,7 +8,7 @@ let root: string;
 beforeEach(() => (root = mkdtempSync(join(tmpdir(), "mshr-antigravity-"))));
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-const task = { id: "impl", title: "Implement", claim: "tok", prompt: "do it\nmsh done impl", model: "deep" };
+const task = { id: "impl", title: "Implement", claim: "tok", prompt: "do it\nmsh done impl", brief: "msh task impl", model: "deep" };
 const install = () => {
   for (const [rel, body] of Object.entries(connector.setupFiles())) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
@@ -33,7 +33,7 @@ describe("antigravity connector", () => {
       title: "msh impl: Implement",
       workspace: "inherit",
       model: "pro",
-      prompt: task.prompt,
+      prompt: task.brief,
     });
     expect(connector.dispatch({ ...task, model: undefined }, { root })).not.toHaveProperty("model");
   });

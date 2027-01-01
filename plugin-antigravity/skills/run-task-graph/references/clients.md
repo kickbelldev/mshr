@@ -11,14 +11,14 @@ Leave `runner` unset (or `runner: host`) for these nodes, so msh hands them to y
 ```sh
 msh run
 msh wait                                         # "agent node ready"
-msh next --all --client claude-code --limit 2 --json       # or --client codex | antigravity | t3code
+msh next --all --client claude-code --json       # or --client codex | antigravity | t3code
 ```
 
-Set `--limit` to the number of free subagent slots (two in the example). With no free slots, run `msh wait`: after you claim with ready nodes left over, it treats your slots as full and wakes you for them once one of those assignments ends. If you still have a free slot, claim again without waiting. If a spawn is refused after claiming, keep its dispatch and start it when a slot opens. Without a limit, `msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
+Without `--limit` this claims every ready node. If your client starts only a few subagents at a time, set `--limit` to the number of free slots. With no free slots, run `msh wait`: after you claim with ready nodes left over, it treats your slots as full and wakes you for them once one of those assignments ends. If you still have a free slot, claim again without waiting. If a spawn is refused after claiming, keep its dispatch and start it when a slot opens. The command returns `tasks`. Each task has:
 - `id`, `title` (the node's title, or the first line of its instruction), `model` (the node's model tier, if any), `claim` (this assignment's token)
 - `stopFirst` when an earlier subagent of this node lost its assignment before reporting: stop that one first (see below)
 - `notices` when the connector could not apply the requested model or effort
-- `dispatch`: how to start the subagent in your client, including its prompt: the full task, ending with the exact `msh done` / `msh fail` call it must make
+- `dispatch`: how to start the subagent in your client, including a short prompt. It names the step and the command (`msh task <id> --claim <token>`) with which the subagent prints its full task, ending with the exact `msh done` / `msh fail` call it must make. In T3 Code the prompt is the full task itself
 
 With `--all`, `--client` can be left out inside Claude Code, Codex, Antigravity or T3 Code (msh recognizes them; inside T3 Code it picks t3code) or when `MSHR_CLIENT` is set.
 

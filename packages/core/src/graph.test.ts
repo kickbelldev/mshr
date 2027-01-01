@@ -123,7 +123,7 @@ describe("planWarnings", () => {
     const item = (n: string) => ({ [n]: { agent: `fix src/${n}.js` }, [`check-${n}`]: { run: "npm test", needs: [n], fixes: n } });
     expect(warn({ ...item("a"), ...item("b") })).toEqual([expect.stringMatching(/^check-a: check-a, check-b run the same command/)]);
     // 차례로 하는 일이면 앞의 일이 끝난 뒤라 괜찮다
-    expect(warn({ ...item("a"), ...item("b"), b: { agent: "fix src/b.js", needs: ["check-a"] } })).toEqual([]);
+    expect(warn({ ...item("a"), ...item("b"), b: { agent: "fix src/b.js", needs: ["check-a"] } }).join()).not.toMatch(/same command/);
     const other = { ...item("a"), ...item("b") };
     other["check-b"] = { ...other["check-b"]!, cwd: "packages/b" };
     expect(warn(other)).toEqual([]);
@@ -154,6 +154,12 @@ describe("planWarnings", () => {
   it("says when agent nodes can only run one at a time", () => {
     const w = warn({ a: { agent: "a" }, b: { agent: "b", needs: ["a"] }, c: { agent: "c", needs: ["b"] }, t: { run: "true", needs: ["a", "b", "c"] } });
     expect(w.at(-1)).toMatch(/only run one at a time/);
+    expect(warn({ fix: { agent: "fix it" }, t: { run: "true", needs: ["fix"], fixes: "fix" }, review: { agent: "review", needs: ["t"] } }).join()).toMatch(/2 agent nodes can only run one at a time/);
+  });
+
+  it("does not say so when the steps are apart for another reason: an approval, or another model", () => {
+    expect(warn({ plan: { agent: "draft" }, ok: { approve: "Go?", needs: ["plan"] }, b: { agent: "b", needs: ["ok"] } }).join()).not.toMatch(/one at a time/);
+    expect(warn({ a: { agent: "a", model: "fast" }, b: { agent: "b", needs: ["a"], model: "deep" } }).join()).not.toMatch(/one at a time/);
   });
 
   it("does not say so when a list found at run time, or another branch, lets agent nodes run side by side", () => {
