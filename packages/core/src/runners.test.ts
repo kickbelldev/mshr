@@ -635,7 +635,7 @@ describe("web access of a headless agent", () => {
   });
 
   it("says so at plan time when the user refused it", () => {
-    const warned = () => planWarnings({ version: 1, nodes: { a: { agent: "look it up", web: true }, b: { agent: "think" } } }).filter((w) => w.message.includes("web")).map((w) => w.node);
+    const warned = () => planWarnings({ version: 1, nodes: { a: { agent: "look it up", web: true }, b: { agent: "think" } } }).filter((w) => w.message.includes("has no effect")).map((w) => w.node);
     vi.stubEnv("MSHR_WEB", undefined);
     expect(warned()).toEqual([]);
     vi.stubEnv("MSHR_WEB", "");

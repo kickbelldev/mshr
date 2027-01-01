@@ -1,7 +1,7 @@
 import { descendants } from "./graph.js";
 import { assertPlan } from "./plan.js";
 import { mshCommand } from "./commands.js";
-import type { Event } from "./events.js";
+import type { Event, FileEdit } from "./events.js";
 import { deriveState, type GraphState } from "./state.js";
 import { activeToken, type NodeState } from "./node-state.js";
 import type { Store } from "./store.js";
@@ -55,8 +55,9 @@ export type Command =
       result?: unknown;
       /** 이어서 할 작업을 찾는다. 리드가 허락한 수가 남은 서브에이전트일 때만 기록한다. */
       next?: boolean;
+      rewrote?: FileEdit[];
     }
-  | { type: "fail"; id: string; token: string; reason: string };
+  | { type: "fail"; id: string; token: string; reason: string; rewrote?: FileEdit[] };
 
 /** 표에 없는 전이. 아무것도 기록되지 않았다. */
 export class Refusal extends Error {
@@ -180,13 +181,14 @@ export function decide(state: GraphState, cmd: Command): Event[] {
           summary: cmd.summary,
           ...(cmd.result !== undefined ? { result: cmd.result } : {}),
           claim: cmd.token,
+          ...(cmd.rewrote ? { rewrote: cmd.rewrote } : {}),
           ...(cmd.next && [...state.workers.values()].some((w) => w.token === cmd.token && w.more > 0) ? { next: true as const } : {}),
         },
       ];
     }
     case "fail": {
       const ns = held(state, cmd.id, cmd.token);
-      return [{ type: "finish", id: cmd.id, status: "failed", key: ns.key, summary: cmd.reason, claim: cmd.token }];
+      return [{ type: "finish", id: cmd.id, status: "failed", key: ns.key, summary: cmd.reason, claim: cmd.token, ...(cmd.rewrote ? { rewrote: cmd.rewrote } : {}) }];
     }
   }
 }

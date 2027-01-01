@@ -88,7 +88,7 @@ nodes:
 | `envInputs` | 결과에 영향을 주는 바깥 환경 변수의 이름 목록. 아래 5절 캐시 참고. |
 | `outputs` | 노드가 만드는 파일 glob. 아래 5절 캐시 참고. |
 
-그 밖의 필드(`title`, `retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `web`, `team`, `role`, `review`, `report`)는 [그래프 파일 문서](graph-file.ko.md)의 노드 필드 표에 있다.
+그 밖의 필드(`title`, `retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `web`, `maxAge`, `team`, `role`, `review`, `report`)는 [그래프 파일 문서](graph-file.ko.md)의 노드 필드 표에 있다.
 
 노드 id는 `[a-z0-9][a-z0-9_-]*`(`each.from` 템플릿 노드는 `[a-z0-9{][a-z0-9_{}-]*`이며 `{이름}`을 포함한다). 그래프는 사이클이 없어야 한다.
 
@@ -98,7 +98,7 @@ nodes:
 
 나누는 단위는 **따로 확인하고, 틀리면 그것만 다시 시킬 수 있는 결과물 하나**다. `msh plan`의 나누기 안내(`graph.ts`의 `planWarnings`)는 이 기준만 본다: 따로 확인되는 부분을 함께 맡은 agent 노드, 여럿을 혼자 확인하는 검사, 실패하면 되돌릴 곳(`fixes`)이 없는 검사, 서로 다른 항목 뒤에서 똑같이 도는 검사. 그리고 agent 노드가 모두 한 줄로 이어지면 하나로 합치라고 한다. 작업자마다 새로 시작하고 다시 읽으므로, 함께 돌 것이 없는 그래프는 하나로 맡긴 것보다 느리다. 사이에 승인이 있거나 모델이나 팀이 다르면 묻지 않는다. 지시문의 길이나 파일 수로는 나누라고 하지 않는다. 근거는 [나누기 실험](dogfood-splitting.md)에 있다.
 
-계획을 등록할 때 알 수 없는 노드 필드는 경고한다. `msh plan --strict`는 이를 오류로 처리하며 기존 계획을 보존한다. 커스텀 러너에는 비어 있지 않은 명령이 필요하고, 동시 실행 상한 `max`는 양의 정수만 허용한다.
+계획을 등록할 때 모르는 필드는 그래프 맨 위부터 팀, 러너, 노드와 그 안의 `when`, `each`까지 경고한다(`graph.ts`의 `unknownFields`, 아는 이름은 `graph-schema.ts`의 표). `msh plan --strict`는 이를 오류로 처리하며 기존 계획을 보존한다. 엔진이 그래프에 적어 두는 `templates`와 `planned`는 파일에 있으면 늘 거절한다. 커스텀 러너에는 비어 있지 않은 명령이 필요하고, 동시 실행 상한 `max`는 양의 정수만 허용한다.
 
 ## 2. 노드 상태
 
@@ -285,6 +285,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 팀의 경계 (다른 팀의 영역을 고쳤는가) | 노드 id (`runs/<노드>/claim-files.json`) | `core/boundary.ts` | 배정할 때 `snapshotClaim` | `detectTouched` | | | `agent.ts`, `exec.ts`, 알리는 말은 `members.ts`의 `orgSignals` |
 | 그래프 파일의 모양 (필드 이름, 값의 형식) | 필드 이름 | `core/graph-schema.ts` | | `isNodeField`, `graphSchema`(편집기가 읽는 `docs/graph.schema.json`). 이름이 가리키는 것이 있는지와 순환은 `core/graph.ts`의 `validateGraph` | | | `graph.ts`, `scripts/bundle.mjs` |
 | 끝낸 뒤 고친 산출물 | 노드 id + 캐시 키 | `core/hand-edits.ts` | | `handEdits`(받아들일 수정), `editedSince`(다시 돌 때 알릴 파일) | | 새 시작·배정 | `cache-reuse.ts`, `engine.ts`, `explain.ts`(`editsToTell`, `editsAt`), `doctor.ts` |
+| 뒤 노드가 고친 앞 노드의 파일 | 고친 노드 id (`finish`의 `rewrote`, 시작할 때의 내용은 `runs/<노드>/before.json`) | `core/later-edits.ts` | 시작하거나 맡길 때 `noteBefore`, 끝낼 때 `rewroteField` | `withoutLater`(그 변경을 되돌려 본 파일. 노드의 산출물은 `cache-reuse.ts`의 `outputsLeft`로 묻는다), `overwritten`, `remadeSince`, `beforeApproved` | | 앞 노드의 새 시작 | `cache-reuse.ts`, `hand-edits.ts`, `approval-files.ts`, `doctor.ts` |
+| 오래된 agent 결과 | 캐시 키 + 낸 때(`made`) | 기간은 `core/max-age.ts`, 이어 가는 실행이 쓰는 결과는 `core/state.ts`의 `inUse` | `cachePut` | `overAge` | | 모두 끝난 그래프의 `msh plan`·`msh run` | `cache-reuse.ts` |
 | 노드가 낼 결과(JSON)와 그 확인 | 노드의 `result` | `core/result-spec.ts`, 스키마는 `core/result-schema.ts` | | `resultSpec`(낼 쪽에 보이는 글이자 캐시 키), `resultProblem`(받을 수 없는 이유), `schemaError`·`pathProblem`(계획할 때) | | | `agent.ts`, `exec.ts`, `cache-reuse.ts`, `hash.ts`, `graph.ts` |
 | 계획 노드의 결과 | 노드 id + 수정안 해시 | `core/planner.ts` | | `planOps`, `unappliedPlanHash` | | | `reshape.ts`(적용), `cache-reuse.ts`, `agent.ts`, `exec.ts` |
 | 노드 상태 해석 | 노드 id | `core/node-state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면 |
@@ -312,7 +314,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh init` | `.mshr/` 상태 디렉터리 생성 |
 | `msh -g <name>` / `msh -C <dir>` | 이름 있는 그래프 선택(`MSHR_GRAPH`) / 프로젝트 폴더 지정(물려받은 환경 무시) |
 | `msh plan [file|-] [--replace]` | 그래프 파일 검증 후 현재 그래프로 적재 (기본 `mshr.yaml`) |
-| `msh add <id> --run "..." / --agent "..." / --approve "..." [--needs a,b]` | 노드 추가 (`--inputs`, `--outputs`, `--runner`, `--model`, `--web`, `--team`, `--role`, `--review`, `--retries`, `--fixes`, `--cwd`, `--timeout`, `--fingerprint exit`, `--replace`. 승인 노드는 `--option`, `--recommend`) |
+| `msh add <id> --run "..." / --agent "..." / --approve "..." [--needs a,b]` | 노드 추가 (`--inputs`, `--outputs`, `--runner`, `--model`, `--web`, `--max-age`, `--team`, `--role`, `--review`, `--retries`, `--fixes`, `--cwd`, `--timeout`, `--fingerprint exit`, `--replace`. 승인 노드는 `--option`, `--recommend`) |
 | `msh rm <id>...` | 노드 삭제 (돌던 노드는 프로세스도 끝냄) |
 | `msh dep <id> --needs a,b` | 의존 관계 변경 (`--needs ""`로 비우기) |
 | `msh rerun <id>... [--note "..."]` | 캐시를 무시하고 다시 실행 (`--note`는 agent 노드에 재시도 피드백 전달) |
@@ -548,9 +550,17 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
 - 명령이 받는 환경은 `core/run-env.ts`가 정하고 실행과 캐시 키가 함께 쓴다. `envInputs`에 적은 변수는 값의 해시가 키에 들어간다. 워커가 이미 돌고 있으면 새 `msh run`을 부른 셸이 아니라 워커가 시작할 때 받은 환경을 쓴다. `msh plan`은 캐시하는 명령이 `$이름`으로 읽는데 `envInputs`에도 `env`에도 없는 변수를 알려 준다. 스크립트가 안에서 읽는 변수는 찾지 못한다.
 - run 노드는 `inputs`를 선언했을 때와 승인받은 일일 때(위 "사용자 승인")만 캐시한다. `rerun`은 그 노드의 캐시를 무시한다.
 - agent 노드는 `msh done`에 넘긴 요약/출력이 출력 해시가 된다. `outputs`를 선언하지 않았으면 Git으로 본 작업 파일의 상태(`hash.ts` `workFingerprint`)도 넣는다. 다시 실행한 결과의 요약이 같아도 파일이 달라졌으면 바로 아래 리뷰가 다시 돈다. 노드의 `cwd`가 프로젝트 밖이면 그 작업 트리도 본다. Git 상태를 읽을 수 없으면 매번 다르다고 본다. agent 노드는 `inputs` 없이도 캐시되므로, 지시문이 근거로 삼는 파일(명세, 브리프)은 `inputs`에 적어야 그 파일이 바뀔 때 다시 돈다. `msh plan`이 "per SPEC.md"처럼 읽으라는 파일이 `inputs`에 없으면 알려 준다.
+- agent 노드에 `maxAge`(`30m`, `12h`, `7d`)가 있으면 키가 같아도 그보다 오래된 결과는 새 실행에서 쓰지 않는다. 웹 조사처럼 지시문과 파일이 그대로여도 답이 달라지는 일에 쓴다. 새 실행은 모두 끝난 그래프(optional 노드의 실패는 끝난 것으로 본다)에서 부른 `msh plan`이나 `msh run`이다. 아직 끝나지 않은 실행이 낸 결과와 이미 쓰기로 한 결과(`deriveState`의 `inUse`)는 아무리 오래됐어도 그대로 쓴다: 멈췄거나 실패한 실행을 이어 갈 때, 도는 중에 `msh run`을 다시 부를 때 같은 조사를 되풀이하지 않게. 끝난 그래프에 노드를 더하거나 `rerun`하는 것도 그 실행을 잇는 것으로 본다. 결과를 낸 때는 캐시 항목의 `made`에 적고, 없는 옛 항목은 파일을 쓴 때로 본다. `maxAge`는 키에 넣지 않아 나중에 더해도 이미 있는 결과에 바로 적용된다. 승인받은 명령이 저절로 되풀이되지 않도록 run 노드는 받지 않는다. 기간을 견주는 것은 `core/max-age.ts`의 `overAge`뿐이다.
 - `outputs`(산출물 파일 glob)를 선언하면: 성공했는데 걸리는 파일이 없으면 실패로 보고, 파일 내용 해시를 출력 해시에 넣어 로그가 같아도 산출물이 바뀌면 아래 노드가 다시 돌고, 캐시 적중이어도 지금 파일이 그때와 다르거나 지워졌으면 다시 실행한다(agent 노드에서 고친 파일은 아래처럼 다룬다). 캐시는 산출물 자체를 저장하거나 되살리지 않는다(빌드 시스템의 원격 캐시와 다른 점).
+- 아래 노드가 위 노드의 `outputs`를 고치는 그래프(초안 쓰기 → 다듬기, 코드 생성 → 손보기)에서는, 아래 노드가 고친 것을 위 노드가 바뀐 것으로 보지 않는다(`core/later-edits.ts`). 그렇게 보면 고치는 일을 `msh run`마다 새로 하거나, 위의 명령이 파일을 다시 만들어 고친 내용을 지운다.
+  - 노드를 시작할 때와 끝낼 때 위 노드들의 `outputs`를 견줘, 바꾼 파일과 앞뒤 해시를 `finish`의 `rewrote`에 적는다. 위 노드의 파일을 견줄 때는 그 노드가 마지막으로 시작한 뒤의 `rewrote`를 나중 것부터 되돌려 본다. 지금 내용이 적어 둔 것과 다르면 그 뒤에 다른 누가 고친 것이라 되돌리지 않는다.
+  - 누가 고쳤는지는 파일 내용만으로 알 수 없다. `outputs`를 적은 노드는 거기 적은 파일만, 적지 않은 agent 노드는 도는 동안 바뀐 것을 모두 그 노드가 고친 것으로 본다. `outputs`를 적지 않은 명령과 리뷰는 고치는 일로 보지 않는다. 나란히 돈 다른 갈래도 같은 변경을 적었으면 `outputs`에 적은 쪽의 것으로만 본다.
+  - agent 노드의 `inputs`도 자기와 아래 노드가 고치기 전의 내용으로 키를 만든다. 명령의 `inputs`는 검사가 읽는 것일 수 있어 늘 지금 내용을 본다. 그래서 고치는 노드 앞의 검사는 고친 뒤에 한 번 다시 돌고, 그 출력이 달라지면 고치는 노드도 한 번 더 돈다.
+  - 고친 노드가 `outputs`에 적은 파일을 그 뒤에 사람이 고쳤으면 그 노드의 결과를 고친 것으로 받아들인다(바로 아래 규칙). 위 노드나 고치는 노드를 다시 돌리지 않고 그 아래만 돈다.
+  - 위 노드가 다시 돌아 파일을 새로 만들었으면, 캐시가 맞아도 고치는 일을 다시 한다(`overwritten`). 고치는 노드가 어차피 다시 돌 때(지시문이 바뀌었거나 실패했을 때) 위가 명령이면 그 명령부터 다시 돌려 깨끗한 파일에서 고친다.
+  - 승인받은 뒤의 작업이 승인 앞의 `outputs`를 고쳐도 다시 묻지 않는다.
 - agent 노드가 끝낸 뒤 `outputs` 파일을 사람이나 다른 작업이 고쳤으면 다시 돌리지 않고 고친 내용을 그 노드의 결과로 받아들인다(`core/hand-edits.ts`). 에이전트는 같은 파일을 다시 만들지 않으므로 다시 돌리면 고친 내용을 되찾을 수 없다. 출력 해시에 고친 내용이 들어가 아래 노드는 한 번 다시 돌고, 요약에 고친 파일이 붙는다. 그 노드의 마지막 기록이 같은 키의 성공일 때만 그렇게 본다. 그 뒤에 시작하거나 맡긴 적이 있으면 실패한 시도가 반쯤 쓴 파일일 수 있고, 키가 다르면 다른 입력으로 만든 파일이라 다시 실행한다. 만든 파일이 하나라도 없어졌을 때도 다시 실행한다. `rerun`이나 바뀐 입력 때문에 다시 돌 때는 고쳐진 파일을 `runs/<node>/key.json`의 `edited`에 적고, 프롬프트와 `msh task`에서 그 내용을 지키라고 알린다.
-- 캐시를 쓸지 정할 때 그 이유(첫 실행, 바뀐 입력 파일, 바뀐 상위 출력, rerun, inputs 없음, 다시 승인함, 산출물 바뀜)를 `runs/<node>/key.json`에 적어 두고 `msh why`가 보여 준다.
+- 캐시를 쓸지 정할 때 그 이유(첫 실행, 바뀐 입력 파일, 바뀐 상위 출력, rerun, inputs 없음, 다시 승인함, 산출물 바뀜, 기간 지남)를 `runs/<node>/key.json`에 적어 두고 `msh why`가 보여 준다.
 
 ## 5b. 비용 상한
 
@@ -565,7 +575,7 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
   .gitignore               상태 전체를 git에서 뺀다 (`*`)
   graph.json               plan·patch 뒤 갱신하는 그래프 사본
   events.jsonl             모든 상태 변화의 추가 전용 로그 (재개와 디버깅의 근거)
-  runs/<node>/             노드별 출력(log), 내장 claude가 한 일(steps.jsonl, 캐시에서 되돌리면 없다), 프롬프트, 결과, 캐시 판단 이유(key.json), claim-files.json, _member-<name>/boot.md
+  runs/<node>/             노드별 출력(log), 내장 claude가 한 일(steps.jsonl, 캐시에서 되돌리면 없다), 프롬프트, 결과, 캐시 판단 이유(key.json), 시작할 때 본 앞 노드의 파일(before.json), claim-files.json, _member-<name>/boot.md
   cache/<hash>.{json,log}  콘텐츠 주소 캐시 항목과 저장된 로그 (참조 없는 오래된 항목은 msh gc가 지운다)
   tmp/                     Git 임시 인덱스(index-*)와 멤버 임시 메모 파일
   graphs/<name>/           이름 있는 그래프별 상태 (같은 구조)

@@ -1,6 +1,9 @@
 import { approvalsFor } from "./approval-scope.js";
-import { hashOutputs, keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
+import { keyMaterial, keyOf, outputsHash, type FileHashes, type KeyMaterial } from "./hash.js";
 import { handEdits, withEdits, type HandEdits } from "./hand-edits.js";
+import { listFiles, readKeyRecord } from "./key-record.js";
+import { acceptsEdits, lastSucceeded, overwritten, withoutLater } from "./later-edits.js";
+import { overAge } from "./max-age.js";
 import { planOps, unappliedPlanHash } from "./planner.js";
 import { resultProblem } from "./result-spec.js";
 import { resolveNodeRunner, type ResolvedRunner } from "./runners.js";
@@ -10,9 +13,9 @@ import type { GraphSpec, NodeSpec } from "./types.js";
 import { isolationOf } from "./worktree.js";
 
 /** 키가 같아도 현재 파일·그래프에서 이 결과를 쓸 수 없으면 그 이유를 돌려준다. edits: 결과를 낸 뒤 고친 산출물을 받아들였다. */
-function cacheReuseIssue(root: string, graph: GraphSpec, id: string, entry: CacheEntry, edits: HandEdits | undefined): string | undefined {
+function cacheReuseIssue(graph: GraphSpec, id: string, entry: CacheEntry, left: FileHashes, edits: HandEdits | undefined): string | undefined {
   const node = graph.nodes[id]!;
-  if (node.outputs && !edits && entry.outputs !== hashOutputs(root, node.outputs)) {
+  if (node.outputs && !edits && entry.outputs !== outputsHash(left)) {
     return "its declared outputs were changed or removed since the cached run";
   }
   const unfit = resultProblem(node, entry.result);
@@ -31,6 +34,8 @@ export interface CacheLookup {
   hit: CacheEntry | null;
   edits?: HandEdits;
   reuseIssue: string | undefined;
+  /** maxAge를 넘겼지만 아직 끝나지 않은 실행이 쓰던 것이라 그대로 쓰면, 얼마나 오래됐는지. */
+  aged?: string;
 }
 
 // A role-only host review can be claimed by another team's member after the cache lookup.
@@ -52,7 +57,41 @@ function currentKey(store: Store, state: GraphState, id: string, runner: Resolve
   // inputs를 선언한 노드는 선언한 것만 본다.
   const given = node.inputs === undefined ? approvalsFor(state, id) : { direct: [], through: [] };
   const material: KeyMaterial = given.through.length > 0 ? { ...base, approvals: given.through } : base;
+  // 에이전트가 읽고 고치는 파일: 자기나 아래 노드가 고친 것은 다시 할 까닭이 아니다. 명령은 검사일 수 있어 늘 지금 내용을 본다.
+  if (node.agent !== undefined && node.reviewOf === undefined && node.inputs?.length) material.inputs = withoutLater(store, graph, id, node.inputs, { self: true });
   return { isolated, material, key: keyOf(material), approved: given.direct.length + given.through.length > 0 };
+}
+
+/** key의 결과가 maxAge를 넘겨 새 실행에서 쓸 수 없으면 그 이유. 아직 끝나지 않은 실행이 쓰던 것이면 그대로 쓴다. */
+function expired(store: Store, state: GraphState, id: string, key: string): string | undefined {
+  return state.inUse.has(key) ? undefined : overAge(state.graph!.nodes[id]!, store.cacheGet(key)?.made);
+}
+
+/** 이 노드가 지난번에 성공한 그대로이고 앞 노드의 결과 말고는 달라진 것이 없는가. 그러면 앞이 그대로일 때 다시 돌지 않는다. */
+function stands(store: Store, state: GraphState, id: string): boolean {
+  const record = readKeyRecord(store, id);
+  if (!record || state.nodes.get(id)?.force || !lastSucceeded(store.events(), id)) return false;
+  const now = currentKey(store, state, id, resolveNodeRunner(state.graph!, state.graph!.nodes[id]!)).material;
+  return keyOf({ ...record.material, deps: [] }) === keyOf({ ...now, deps: [] }) && expired(store, state, id, record.key) === undefined;
+}
+
+/**
+ * 이 노드가 낸 산출물의 지금 내용. 아래 노드가 고친 것은 고치기 전으로 본다 (later-edits.ts).
+ * 명령은 같은 파일을 다시 만들 수 있으므로, 고친 쪽이 어차피 다시 돌 때는 되돌려 보지 않는다: 깨끗한 파일에서 다시 고친다.
+ */
+export function outputsLeft(store: Store, state: GraphState, id: string): FileHashes {
+  const graph = state.graph!;
+  const node = graph.nodes[id]!;
+  if (!node.outputs) return [];
+  const standing = new Map<string, boolean>();
+  const isStanding = (by: string) => {
+    if (!standing.has(by)) standing.set(by, stands(store, state, by));
+    return standing.get(by)!;
+  };
+  return withoutLater(store, graph, id, node.outputs, {
+    ...(node.run !== undefined ? { counts: isStanding } : {}),
+    answersFor: (by) => acceptsEdits(graph.nodes[by]!) && isStanding(by),
+  });
 }
 
 /**
@@ -83,10 +122,15 @@ export function cacheLookup(store: Store, state: GraphState, id: string, runner:
   let reuseIssue: string | undefined;
   if (isolated) reuseIssue = "the reviewer may receive an isolated worktree with a different Git baseline";
   else if (material.reviewTarget === null) reuseIssue = "the Git review target could not be fingerprinted";
-  const edits = hit && !reuseIssue ? handEdits(store, id, node, key, hit) : undefined;
-  if (hit && !reuseIssue) reuseIssue = cacheReuseIssue(store.root, graph, id, hit, edits);
+  const aged = hit ? overAge(node, hit.made) : undefined;
+  if (aged && !state.inUse.has(key)) reuseIssue ??= aged;
+  const lost = hit && !reuseIssue ? overwritten(store, graph, id, key) : undefined;
+  if (lost) reuseIssue = `${lost.by} made ${listFiles(lost.files)} again, so what this step had changed in it is gone`;
+  const left = hit && !reuseIssue ? outputsLeft(store, state, id) : [];
+  const edits = hit && !reuseIssue ? handEdits(store, id, node, key, hit, left) : undefined;
+  if (hit && !reuseIssue) reuseIssue = cacheReuseIssue(graph, id, hit, left, edits);
   if (reuseIssue || !hit) return { key, material, forced, cacheable, approved, hit: null, reuseIssue };
-  return { key, material, forced, cacheable, approved, hit: withEdits(hit, edits), ...(edits ? { edits } : {}), reuseIssue };
+  return { key, material, forced, cacheable, approved, hit: withEdits(hit, edits), ...(edits ? { edits } : {}), ...(aged ? { aged } : {}), reuseIssue };
 }
 
 /** 승인받은 명령이면 지금 파일로 만든 캐시 키. 아니면 undefined. */

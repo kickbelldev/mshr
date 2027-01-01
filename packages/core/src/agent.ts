@@ -12,6 +12,7 @@ import { decide, finishable, held, Refusal, transition } from "./assign.js";
 import { hashInputs, hashOutputs, outputsHash, sha256, workFingerprint } from "./hash.js";
 import { detectTouched, snapshotClaim } from "./boundary.js";
 import { currentSession, loadMembers, memberWorkspace, type Caller, type MemberInfo, type SessionRef } from "./session.js";
+import { noteBefore, rewroteField } from "./later-edits.js";
 import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
 import { deriveState, upstreamOf, type GraphState, type StrayWorker, type Upstream } from "./state.js";
@@ -124,6 +125,7 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
     const team = graph.nodes[id]!.team;
     if (!sync && team && graph.teams && isolationOf(graph, team) === "shared") snapshotClaim(store, id);
+    noteBefore(store, graph, id);
     for (const e of decide(state, { type: "claim", id, token, ...(member ? { by: member } : {}), ...(client ? { client, more, worker } : {}), ...(sync ? { base: sync.base, workspace } : {}) })) store.append(e);
     return { ...task, claim: token, ...(workspace ? { workspace } : {}), ...(sync?.leftover ? { leftover: sync.leftover } : {}) };
   });
@@ -156,7 +158,7 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
   const messages = briefing(state, id);
   const earlierWorker = state.strayWorkers.get(id);
   const shared = store && upper.shared(store)?.dir;
-  const edited = store ? editsAt(store, id, node, state.nodes.get(id)?.key) : [];
+  const edited = store ? editsAt(store, state.graph!, id, state.nodes.get(id)?.key) : [];
   const skills = store ? taskSkills(store, skillsAt(store, id, node, state.nodes.get(id)?.key)) : [];
   {
     return {
@@ -369,7 +371,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
       store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(outputs ? { outputs, files: made } : {}) }, logPath);
     }
     if (takingOver) transition(store, { type: "takeover", id, token, planId: opts.planId! });
-    transition(store, { type: "finish", id, token, outputHash, summary, ...withResult, ...(opts.next ? { next: true } : {}) });
+    transition(store, { type: "finish", id, token, outputHash, summary, ...withResult, ...rewroteField(store, id, files), ...(opts.next ? { next: true } : {}) });
     if (!takingOver && ns0.claimedAt && node.team) {
       const t = detectTouched(store, state, id, ns0.claimedAt, files);
       if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
@@ -390,14 +392,17 @@ export type FailOptions = Claim & { reason?: string };
 export function failAgent(store: Store, id: string, opts: FailOptions): void {
   const reason = opts.reason ?? "failed";
   const c = claimOf(opts);
-  if ("token" in c) {
-    transition(store, { type: "fail", id, token: c.token, reason });
-    return;
-  }
   store.withLock(() => {
+    // 멤버가 자기 작업 공간에서 한 일은 실패하면 본 트리에 들어오지 않는다.
+    const apart = !!deriveState(store.events()).nodes.get(id)?.claimWorkspace;
+    const rewrote = rewroteField(store, id, apart ? [] : undefined);
+    if ("token" in c) {
+      transition(store, { type: "fail", id, token: c.token, reason, ...rewrote });
+      return;
+    }
     if (opts.planId !== undefined) assignmentState(store, opts.planId);
     const token = randomUUID();
     transition(store, { type: "takeover", id, token, planId: opts.planId! });
-    transition(store, { type: "fail", id, token, reason });
+    transition(store, { type: "fail", id, token, reason, ...rewrote });
   });
 }

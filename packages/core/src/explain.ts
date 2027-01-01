@@ -11,7 +11,7 @@ import type { GraphState } from "./state.js";
 import { isDepSatisfied } from "./node-state.js";
 import { skillRefs, type SkillRef } from "./skills.js";
 import type { Store } from "./store.js";
-import type { NodeSpec } from "./types.js";
+import type { GraphSpec, NodeSpec } from "./types.js";
 
 export const APPROVAL_KEPT = "the user already approved it, and nothing before it has run again since";
 
@@ -23,14 +23,14 @@ export function skillsAt(store: Store, id: string, node: NodeSpec, key: string |
 }
 
 /** 이제 다시 돌릴 노드에게 알릴, 고쳐진 산출물. 지난 시도가 끝나지 못했으면 그 시도에게 알린 것을 다시 알린다. */
-export function editsToTell(store: Store, id: string, node: NodeSpec): string[] {
-  return editedSince(store, id, node) ?? readKeyRecord(store, id)?.edited ?? [];
+export function editsToTell(store: Store, graph: GraphSpec, id: string): string[] {
+  return editedSince(store, graph, id) ?? readKeyRecord(store, id)?.edited ?? [];
 }
 
 /** key로 내놓은 노드에게 알릴, 고쳐진 산출물. */
-export function editsAt(store: Store, id: string, node: NodeSpec, key: string | undefined): string[] {
+export function editsAt(store: Store, graph: GraphSpec, id: string, key: string | undefined): string[] {
   const record = readKeyRecord(store, id);
-  return record && record.key === key ? record.edited ?? [] : editedSince(store, id, node) ?? [];
+  return record && record.key === key ? record.edited ?? [] : editedSince(store, graph, id) ?? [];
 }
 
 /** 고친 산출물을 그대로 두고 결과를 쓰는 이유. */
