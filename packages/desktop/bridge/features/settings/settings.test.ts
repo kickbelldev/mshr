@@ -47,7 +47,7 @@ it("carries over what older versions kept in two files, once", () => {
 it("starts from the initial values where nothing was kept", () => {
   old("settings.json", null);
   adoptOldSettings();
-  expect(settingsDesk([]).all).toEqual({ chosen: {}, now: { language: null, apart: true, review: true, confirm: true } });
+  expect(settingsDesk([]).all).toEqual({ chosen: {}, now: { language: null, apart: "auto", review: true, confirm: true } });
 });
 
 it("removes a project together with its settings", () => {

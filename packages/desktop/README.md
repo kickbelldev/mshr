@@ -29,7 +29,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
   - `lib/`: 무엇을 하는 앱인지 모르는 도구. 글의 언어(`words.ts`), 파일의 종류(`kinds.ts`), 전후 비교(`diff.ts`), 폴더를 열 앱(`openers.ts`), 같은 것을 다시 보내지 않기(`sent.ts`), 창이 붙는 소켓(`gate.ts`), 로그인할 때 백본이 뜨게 하기(`at-login.ts`), 창 없이 알림 띄우기(`notifier.ts`), `msh mcp`와 잇기(`msh.ts`) 등.
   - `entities/`: 앱이 다루는 것과 그 규칙. 여러 기능이 같은 것을 물으면 답은 여기에 하나만 둔다.
     - `work/`: 작업. 화면의 열쇠와 자리(`place.ts`), 지금 상태(`state.ts`), 부르는 이름(`title.ts`), 써 둔 새 스킬(`drafts.ts`), Git 저장소가 아닌 폴더의 내용(`folders.ts`).
-    - `lead/`: 작업을 맡은 리드 에이전트. 시작하고 말을 걸고 멈추는 것은 `leads.ts`, 기록은 `lead-file.ts`와 `log.ts`, 시키는 말은 `prompts.ts`, 에이전트의 훅이 불러 사용자의 답을 기다리는 프로그램은 `ask-tool.ts`, 준비 명령은 `setup.ts`, 따로 고치는 자리를 맞추고 치우는 때는 `copies.ts`에 있다. worktree를 만들고 합치는 일은 `packages/project`의 `work-trees.ts`가 한다.
+    - `lead/`: 작업을 맡은 리드 에이전트. 시작하고 말을 걸고 멈추는 것은 `leads.ts`, 기록은 `lead-file.ts`와 `log.ts`, 시키는 말은 `prompts.ts`, 에이전트의 훅이 불러 사용자의 답을 기다리는 프로그램은 `ask-tool.ts`, 준비 명령은 `setup.ts`, 사용자의 폴더에서 고칠지 worktree로 옮길지 리드가 정하게 하는 것은 `where-to-work.ts`, 그 worktree를 맞추고 치우는 때는 `copies.ts`에 있다. worktree를 만들고 합치는 일은 `packages/project`의 `work-trees.ts`가 한다.
     - `agent/`: Claude와 Codex. 깔린 것과 모델(`installed.ts`), 띄우는 법(`agents.ts`), 연결된 도구를 쓰기 전에 묻게 하는 훅(`tool-hook.ts`)과 그 도구를 부르는 이름(`tool-name.ts`), 이어 둔 서비스와 로그인(`services.ts`), 태스크가 한 일을 어디서 읽을지(`records.ts`). 명령은 `runs/<태스크>/log`, Claude 서브에이전트는 리드의 기록, msh가 띄운 `claude`는 `runs/<태스크>/steps.jsonl`(`claude-steps.ts`), Codex 서브에이전트는 Codex가 `$CODEX_HOME/sessions`에 적는 대화 기록(`codex-steps.ts`)이다. 어느 것이든 `steps.ts`의 모양으로 바꾼다.
     - `context/`: 일이 도는 동안 컨텍스트에서 바뀐 파일(`span.ts`). 어느 일이 바꿨는지 가리고, 하나씩 되돌린다. 코드보다 앞서간 것은 `unapplied.ts`가 가린다.
   - `backbone.ts`: 창이 없어도 있는 것. 마지막으로 읽은 작업과 프로젝트, 에이전트를 부리는 `Leads`. 하나뿐이고 창들이 함께 본다.
@@ -219,7 +219,23 @@ worktree에서 고치는 일도 노트는 여기에 바로 쓴다. 그래서 확
 
 ## 내 폴더는 그대로 두고 고치기
 
-"Keep my folder as it is until I apply the result"가 켜져 있으면(기본) 저장소마다 worktree를 만들어 거기서 고친다. 여러 일을 한꺼번에 맡겨도 서로 섞이지 않고, 그동안 사용자는 자기 폴더에서 계속 일할 수 있다.
+어디에서 고칠지는 [설정](#설정)의 `apart`가 정하고, 요청 창에서 그 일만 다르게 할 수 있다.
+
+- **에이전트가 정함**(기본): 질문이나 작은 수정은 사용자의 폴더에서 바로 하고, 크거나 오래 걸리거나 도중에 깨질 수 있거나 다른 수정과 부딪칠 일은 worktree로 옮겨서 한다.
+- **항상**: 저장소마다 worktree를 만들어 거기서 시작한다.
+- **안 함**: 사용자의 폴더에서 바로 고친다.
+
+worktree에서 하면 여러 일을 한꺼번에 맡겨도 서로 섞이지 않고, 그동안 사용자는 자기 폴더에서 계속 일할 수 있다. 사용자의 폴더에서 바로 고친 일은 이미 거기에 있으므로 반영할 것이 없다.
+
+에이전트가 정할 때는 이렇게 옮긴다.
+
+- 리드는 사용자의 폴더에서 시작한다. 시작할 때마다 커밋하지 않은 파일과 같은 폴더에서 돌고 있는 다른 일을 알려 준다(`where-to-work.ts`).
+- 옮기려면 `msh worktree "<까닭>"`을 부르고 차례를 마친다. 앱이 worktree를 만들고 같은 대화를 거기서 이어 가며, 까닭은 대화에 보인다. 세운 계획은 그대로 남는다.
+- 계획을 먼저 보기로 했으면 사용자가 시작하라고 할 때 옮긴다. 그 전에 멈췄으면 다시 시킬 때까지 옮기지 않는다.
+- 태스크가 돌고 있거나 커밋이 있는 Git 저장소가 아니면 옮기지 않는다. 한번 옮긴 일은 계속 거기서 한다.
+- 정하는 것은 에이전트라, 커밋하지 않은 수정이 있어도 사용자의 폴더에서 고칠 수 있다. 폴더를 꼭 그대로 두려면 "항상"을 고른다.
+
+worktree에 대해:
 
 - 맡길 때의 내용에서 시작한다. 커밋하지 않은 수정도 들어가고, HEAD는 사용자의 것과 같다.
 - Git이 무시하는 것 가운데 `node_modules`, `.env*`, `CLAUDE.local.md`, `.claude/settings.local.json`은 복사한다. macOS에서는 내용을 함께 쓰는 사본(APFS clone)이라 자리를 거의 차지하지 않는다. 더 필요한 것은 저장소의 `.worktreeinclude`에 `.gitignore`와 같은 방식으로 적는다.
@@ -321,11 +337,11 @@ worktree에서 고치는 일도 노트는 여기에 바로 쓴다. 그래서 확
 
 ## 설정
 
-설정이 무엇이고, 고르지 않으면 어떤 값이고, 어느 값이 이기는지는 `packages/settings` 한 곳이 정한다. 값은 두 곳에 있다: 모든 프로젝트의 기본값은 `<상태 폴더>/settings.json`, 한 프로젝트에서만 다르게 쓸 값은 `projects/<id>/settings.json`. 프로젝트에서 고르지 않은 것은 기본값을 따른다. 지금은 언어(`language`, 모든 프로젝트에 하나), 워크트리에서 고치기(`apart`), 계획 먼저 보기(`review`), 확인한 뒤 반영하기(`confirm`)가 있다.
+설정이 무엇이고, 고르지 않으면 어떤 값이고, 어느 값이 이기는지는 `packages/settings` 한 곳이 정한다. 값은 두 곳에 있다: 모든 프로젝트의 기본값은 `<상태 폴더>/settings.json`, 한 프로젝트에서만 다르게 쓸 값은 `projects/<id>/settings.json`. 프로젝트에서 고르지 않은 것은 기본값을 따른다. 지금은 언어(`language`, 모든 프로젝트에 하나), 워크트리에서 고치기(`apart`: 에이전트가 정함 `"auto"`, 항상 `true`, 안 함 `false`), 계획 먼저 보기(`review`), 확인한 뒤 반영하기(`confirm`)가 있다.
 
-- 새 작업의 기본값은 왼쪽 아래 Settings에서 고르고, 프로젝트마다 다르게 할 것은 프로젝트 설정에서 기본값 따르기, 켬, 끔 가운데 고른다. 요청 창은 그 값으로 시작하고, 거기서 바꾼 것은 그 일에만 쓴다.
+- 새 작업의 기본값은 왼쪽 아래 Settings에서 고르고, 프로젝트마다 다르게 할 것은 프로젝트 설정에서 기본값 따르기와 그 설정의 값 가운데 고른다. 요청 창은 그 값으로 시작하고, 거기서 바꾼 것은 그 일에만 쓴다.
 - 앱은 합친 값(`now`)과 그 자리에서 고른 것(`chosen`)을 함께 받고(`bridge/features/settings/settings.ts`), 스스로 합치지 않는다. 파일에는 백본만 쓴다. Rust에서는 `Desk::set`으로 부탁한다.
-- 설정을 더하려면 `packages/settings/src/settings.ts`의 `ITEMS`에 한 줄, `src/features/settings/wire.rs`의 `Settings`에 한 줄, 켜고 끄는 것이면 `src/features/settings/page.rs`의 `FLAGS`에 한 줄(두 화면에 함께 보인다)을 적고 `npx vitest run packages/desktop/bridge/features/settings -u`로 `settings.fixture.json`을 고쳐 쓴다.
+- 설정을 더하려면 `packages/settings/src/settings.ts`의 `ITEMS`에 한 줄, `src/features/settings/wire.rs`의 `Settings`에 한 줄, 몇 가지 가운데 고르는 것이면 `src/features/settings/page.rs`의 `ITEMS`에 한 줄(두 화면에 함께 보인다)을 적고 `npx vitest run packages/desktop/bridge/features/settings -u`로 `settings.fixture.json`을 고쳐 쓴다.
 - 설정이 아닌 것: 쓰던 글과 마지막에 고른 것(`desktop/drafts.json`), 프로젝트의 폴더와 준비 명령(`project.json`), 고른 스킬(`skills.json`).
 - 0.1.2까지 두 파일(`desktop/settings.json`, `desktop/drafts.json`)에 나뉘어 있던 값은 앱을 처음 켤 때 한 번 옮긴다.
 

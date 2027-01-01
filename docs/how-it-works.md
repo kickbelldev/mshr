@@ -99,7 +99,7 @@ Everything is in files under `.mshr/` in your project. There is no database.
 | `cache/` | Cached results |
 | `graphs/<name>/` | The same files for each named graph (`msh -g <name>`) |
 
-Work started in the desktop app is the exception: its files are in `~/.local/state/mshr/works/<id>/`, and `msh -g @<id>` opens it from any folder. By default the app also gives each piece of work its own Git worktree there, starting from your folder as it is. If the project has a setup command for that folder, such as `pnpm install`, the app runs it in the new worktree before the agent starts. Your folder changes only when you apply the result or put it on a branch.
+Work started in the desktop app is the exception: its files are in `~/.local/state/mshr/works/<id>/`, and `msh -g @<id>` opens it from any folder. By default the agent decides where to work: a question or a small change happens right in your folder, and a larger one in a Git worktree of its own, starting from your folder as it is. You can also choose always or never. If the project has a setup command for that folder, such as `pnpm install`, the app runs it in the new worktree before the agent starts. Work done in a worktree reaches your folder only when you apply it, or you can put it on a branch.
 
 Because the state comes from the log, you can pick up with `msh run` after a crash. The next worker first ends any commands the old one left behind (on Windows, msh doesn't track these, and inside a macOS sandbox it can't verify them, so it leaves them running).
 

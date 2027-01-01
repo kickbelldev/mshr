@@ -253,7 +253,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 멤버 worktree | 세션 id (`members/<이름>/<세션>`) | `core/session.ts` (경로·수명, 세션의 `workspace`), `core/worktree.ts` (Git 조작) | 세션 예약 뒤 `startSessions`, 또는 claim 때 `claimNext` | `memberWorktree`, 배정의 `claimWorkspace` | `ensureWorktree`·`syncWorktree`는 본 트리 잠금 안에서 스냅숏 생성 | `retireWorktree` (세션 끝, 재등록, 띄우기 실패) | `agent.ts`(반영) |
 | 반영되지 않은 작업 | worktree id + 커밋 | `core/worktree.ts` (`preserveWork`) | 맞추기·지우기 전, 반영 충돌 때 | `refs/mshr/kept/<프로젝트>/`, `msh gc`의 `keptRefs` | | `msh gc --kept` (`core/gc.ts`), 또는 사람이 직접 (`git update-ref -d`). `--kept` 없는 `msh gc`는 지우지 않고 개수만 알린다 | 멤버, 헤드리스 실행 |
 | 쓰지 않는 상태 | 캐시 키, 노드 id, ref 이름 | `core/gc.ts` (`gcStore`가 살아 있는 것을 판단), `core/worktree.ts` (`listMshrRefs`, `deleteRef`, `listWorktreePaths`, `pruneWorktrees`) | | `gcStore({ dryRun: true })` (잠금·디스크 쓰기 없음) | | `gcStore`: 그래프 잠금 안에서 그 그래프의 참조 없는 오래된 캐시(`days`, 기본 7일), 지워진 노드의 `runs/<노드>/`, 지난 배정의 `upstream-<token>.json`·`result-<token>.json`. 그래프 잠금 → 본 트리 잠금 안에서 `tmp/index-<pid>-<uuid>`, 이 프로젝트(`projectRefKey`)의 주인 없는 `refs/mshr/clean/<프로젝트>/*`(살아 있는 worktree·멤버 세션·남긴 worktree는 기본과 `.mshr/graphs/<이름>`의 모든 그래프에서 엄격히 확인; `-z`가 없는 구버전 Git `--porcelain` fallback에서는 삭제 생략), 진행 중인 stage가 아닌 `refs/mshr/plans/<프로젝트>/*`, `git worktree prune`. 다른 프로젝트와 구형식 ref는 건드리지 않는다. 그래프 디렉터리나 소유권 파일을 읽지 못하면 아무것도 지우지 않고 멈춘다 | CLI `msh gc` |
-| 작업의 worktree | 작업 id + 저장소 (`works/<id>/trees/<저장소>`) | `project/work-trees.ts` | 앱이 맡길 때 `makeTrees` (`work.json`의 `trees`) | `placesOf` | 넣기 `applyTrees`·`branchTrees`, 맞추기 `freshen`·`catchUp`·`settleTrees` | `removeWork` (작업을 지울 때), `tidyTrees` (다 넣고 7일. 다시 시키면 다시 만든다) | 데스크톱 앱(때는 `bridge/entities/lead/copies.ts`, 넣기는 `bridge/features/handover/`) |
+| 작업의 worktree | 작업 id + 저장소 (`works/<id>/trees/<저장소>`) | `project/work-trees.ts` | 앱이 맡길 때, 또는 리드가 옮겨 달라고 한 뒤 다시 시작할 때 `makeTrees` (`work.json`의 `trees`) | `placesOf` | 넣기 `applyTrees`·`branchTrees`, 맞추기 `freshen`·`catchUp`·`settleTrees` | `removeWork` (작업을 지울 때), `tidyTrees` (다 넣고 7일. 다시 시키면 다시 만든다) | 데스크톱 앱(때는 `bridge/entities/lead/copies.ts`, 넣기는 `bridge/features/handover/`) |
 | 예약 | 예약 id (`<상태 폴더>/schedules/<id>/schedule.json`) | `project/schedules.ts` | `saveSchedule` (사용자가 앱에서) | `listSchedules`, `readSchedule`, 다음 때는 `dueAt` | 고치기 `saveSchedule`, 켜고 끄기 `switchSchedule`, 때가 되어 맡기기 `takeTurn` → `endTurn`. `takeTurn`은 폴더 잠금 안에서 다음부터 셈할 때(`from`)를 먼저 옮기고 돌려주므로, 앱이 여럿이거나 도중에 꺼져도 같은 때에 두 번 맡기지 않는다 | `removeSchedule`, 한 번뿐인 것은 맡긴 뒤 `endTurn`이 지운다. 맡긴 작업은 남는다 | 데스크톱 앱(화면은 `bridge/features/schedules/index.ts`, 때를 지켜보다 맡기는 것은 창이 없어도 도는 백본의 `due.ts`). 맡긴 작업의 `work.json`에 `schedule`로 예약의 id가 남는다 |
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` (시작), `core/exec.ts` (실행·결과 기록) | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
@@ -347,6 +347,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh mcp` | stdio 기반 로컬 MCP 서버 실행 (데스크톱 앱 및 실행 지도 화면 제공) |
 | `msh projects` | 최근 사용한 프로젝트와 거기서 마지막으로 쓴 그래프 목록 |
 | `msh unlock [--corrupt-worker]` | 죽은 잠금·워커 소유권 기록 정리 (`--corrupt-worker`는 손상된 `worker.pid`만 정리) |
+| `msh worktree "<까닭>"` | 앱에서 맡긴 일의 리드가 사용자의 폴더 대신 worktree에서 하겠다고 알린다. 차례를 마치면 앱이 만들어 거기서 이어 시킨다 |
 | `msh worktrees [clean]` | 보존에 실패해 남긴 worktree 목록 조회 및 `clean`으로 재정리 |
 | `msh gc [--dry-run] [--kept] [--days 7]` | 참조 없는 오래된 캐시 항목, 지워진 노드의 실행 폴더, 지난 배정 파일, 남은 임시 파일, 주인 없는 `refs/mshr/clean/*`·`refs/mshr/plans/*`를 정리하고 `git worktree prune` 실행 (`--dry-run`은 목록만, `--kept`는 `refs/mshr/kept/*`도 삭제) |
 
@@ -593,8 +594,9 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
   projects/<id>/settings.json  이 프로젝트에서 따로 고른 설정
   projects/<id>/project.json   이름, 등록한 폴더와 폴더마다의 준비 명령, 만든 시각
   projects/<id>/.agents/skills, skills.json   프로젝트의 스킬
-  works/<id>/work.json         속한 프로젝트, 사용자가 지은 이름, 보관 표시, 일하는 폴더, 맡긴 말과 시각, worktree, 비용 상한
+  works/<id>/work.json         속한 프로젝트, 사용자가 지은 이름, 보관 표시, 일하는 폴더, 맡긴 말과 시각, worktree, 어디서 고칠지 리드가 정하는지(`apart`), 비용 상한
   works/<id>/trees/<저장소>/    이 작업이 고치는 worktree
+  works/<id>/worktree-ask.json  worktree로 옮겨 달라는 리드의 부탁. 옮기면 지운다
   works/<id>/files/            요청이나 말에 붙인 그림과 파일
   works/<id>/lead.json(l)      리드 에이전트와 그 기록
   works/<id>/setup.log         준비 명령이 찍은 것
@@ -609,7 +611,8 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
 - **일하는 폴더(`root`)와 기록의 폴더(`dir`)가 다르다.** 기록의 경로는 늘 `Store.dir`에서 만든다. 헤드리스 에이전트는 이 폴더를 `MSHR_DIR`로 받는다.
 - **폴더 없이 맡긴 일도 일하는 폴더가 하나 있다.** 앱이 `works/<id>/results/`를 만들어 `folders`에 적는다. 그래서 msh와 에이전트에게는 다른 작업과 같다. 앱만 이것을 알아보고(`lead-file.ts`의 `isLoose`) 폴더의 이름을 보이지 않으며, 결과를 사용자가 고른 곳에 복사하게 한다(`save.ts`).
 - **앱 밖에서 만든 지도는 옮기지 않고 가리킨다.** 다른 프로젝트로 옮기거나 앱에서 이어 할 때만 `graph: { root, name }`을 적은 작업을 만든다. 터미널에서 돌리던 에이전트는 같은 자리를 계속 쓴다.
-- **작업은 저장소마다 worktree를 하나 두고 거기서 고칠 수 있다.** 앱의 기본값이다. `org.isolation`의 worktree가 태스크 하나를 본 트리에서 떼어 놓는 것이라면, 이것은 작업 하나를 통째로 사용자의 폴더에서 떼어 놓는다. 그래서 그래프에게는 이 worktree가 본 트리다(`Store.root`). `work.json`의 `folders`는 맡긴 폴더 그대로이고, 일하는 자리는 `placesOf`가 `trees`를 보고 정한다.
+- **작업은 저장소마다 worktree를 하나 두고 거기서 고칠 수 있다.** 앱에서는 기본으로 리드가 정한다. `org.isolation`의 worktree가 태스크 하나를 본 트리에서 떼어 놓는 것이라면, 이것은 작업 하나를 통째로 사용자의 폴더에서 떼어 놓는다. 그래서 그래프에게는 이 worktree가 본 트리다(`Store.root`). `work.json`의 `folders`는 맡긴 폴더 그대로이고, 일하는 자리는 `placesOf`가 `trees`를 보고 정한다.
+  - 리드가 정하는 일(`apart: "auto"`)은 사용자의 폴더에서 시작한다. 도는 에이전트의 자리는 바꿀 수 없으므로, 리드는 `msh worktree`로 부탁만 적고(`project/worktree-ask.ts`) 차례를 마친다. 앱이 worktree를 만든 뒤 같은 대화를 그 안에서 이어 간다. 기록은 `works/<id>/`에 있어 계획은 그대로다. 태스크가 돌고 있으면 사용자의 폴더에 쓰고 있을 수 있어 거절한다. 규칙으로 정하지 않고 리드에게 맡긴 것은 일의 크기를 시작 전에 아는 것이 리드뿐이기 때문이고, 앱은 리드가 모르는 것(커밋하지 않은 파일, 같은 폴더에서 도는 다른 일)만 알린다.
   - 원래 폴더의 지금 내용(`treeOf`: 커밋하지 않은 수정까지)에서 시작한다. 넣을 때는 마지막으로 맞춘 내용(`synced`), 원래 폴더의 지금 내용, worktree의 지금 내용을 `git merge-tree`로 합치고, 결과는 멤버의 반영과 같은 길(`planApply` → `installPlan`)로 쓴다. 겹치는 파일이 하나라도 있으면 어느 저장소에도 쓰지 않는다.
   - 그때 "합치기"를 고르면 합친 결과를 충돌 표시와 함께 worktree에 쓰고 `synced`를 원래 폴더의 내용으로 옮긴 뒤, 리드에게 풀게 한다. 그 뒤로는 겹치지 않으므로 그대로 넣을 수 있다.
   - 브랜치로 넣으면 원래 폴더에는 없으므로 `synced`를 옮기지 않고 `branch`에 적는다.

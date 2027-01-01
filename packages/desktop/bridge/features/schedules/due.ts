@@ -1,5 +1,6 @@
 /** 때가 된 예약을 맡긴다. 창이 없어도 백본이 한다. 때를 셈하고 차례를 가져가는 것은 @mshr/project의 schedules.ts다. */
 import { dueAt, endTurn, listSchedules, takeTurn, type Schedule } from "@mshr/project";
+import type { Apart } from "@mshr/settings";
 import { failure } from "../../app.js";
 import type { Backbone } from "../../backbone.js";
 import type { AgentName } from "../../entities/agent/agents.js";
@@ -9,7 +10,7 @@ import { titleOf } from "../../entities/work/title.js";
 import { say } from "../../lib/words.js";
 
 /** 맡길 때 함께 정하는 것 (Schedule의 how). */
-export interface How { agent: AgentName; model?: string; apart: boolean; review: boolean; web: boolean; skills: string[]; limit?: number }
+export interface How { agent: AgentName; model?: string; apart: Apart; review: boolean; web: boolean; skills: string[]; limit?: number }
 
 /** 알림의 이름 앞에 붙여 작업의 열쇠와 가린다 (src/features/schedules/mod.rs의 NOTICE). */
 const NOTICE = "schedule/";

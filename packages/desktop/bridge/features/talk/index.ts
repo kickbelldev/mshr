@@ -1,6 +1,7 @@
 /** 일을 맡기고, 그 일의 리드와 말한다. */
 import { rerunImpact } from "@mshr/core";
 import { placeOfWork } from "@mshr/project";
+import type { Apart } from "@mshr/settings";
 import { failure, type Actions, type App, type Replied } from "../../app.js";
 import type { AgentName } from "../../entities/agent/agents.js";
 import type { Lead } from "../../entities/lead/leads.js";
@@ -10,8 +11,8 @@ import { weighed, type Weighed } from "./rerun.js";
 
 export type TalkOutput<Row> = { started: { ok: boolean; note: string } } | { weighed: Weighed<Row> } | Replied;
 export interface TalkCommands<Remark> {
-  /** apart: 내 폴더를 그대로 두고 worktree에서 고친다. limit: 비용 상한 (달러). */
-  start: { project: string | null; folders: string[]; agent: AgentName; model: string | null; text: string; files: string[]; apart: boolean; review: boolean; skills: string[]; web: boolean; limit: number | null; makes: "skill" | null };
+  /** apart: 내 폴더를 그대로 두고 worktree에서 고칠지. auto면 에이전트가 정한다. limit: 비용 상한 (달러). */
+  start: { project: string | null; folders: string[]; agent: AgentName; model: string | null; text: string; files: string[]; apart: Apart; review: boolean; skills: string[]; web: boolean; limit: number | null; makes: "skill" | null };
   /** 계획대로 시작하라고 한다. */
   begin: object;
   /** 리드에게 하는 말. notes: 결과의 여러 곳에 단 말. id: 이 태스크에 대한 말이다. */

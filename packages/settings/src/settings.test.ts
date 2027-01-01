@@ -13,7 +13,7 @@ afterEach(() => rmSync(base, { recursive: true, force: true }));
 const text = () => JSON.parse(readFileSync(join(base, "settings.json"), "utf8")) as unknown;
 
 it("uses the later layer, then the earlier one, then the initial value", () => {
-  expect(settingsOf(base, shop)).toEqual({ language: null, apart: true, review: true, confirm: true });
+  expect(settingsOf(base, shop)).toEqual({ language: null, apart: "auto", review: true, confirm: true });
   choose(base, "apart", false);
   choose(base, "review", false);
   choose(shop, "apart", true);
@@ -43,10 +43,10 @@ it("changes one setting and leaves the rest, also what it does not know", () => 
 
 it("skips values it cannot use, and refuses to write them", () => {
   writeFileSync(join(base, "settings.json"), JSON.stringify({ apart: "no", language: 3, review: false, confirm: true }));
-  expect(settingsOf(base)).toEqual({ language: null, apart: true, review: false, confirm: true });
+  expect(settingsOf(base)).toEqual({ language: null, apart: "auto", review: false, confirm: true });
   expect(() => choose(base, "apart", "no")).toThrow("not a value");
   expect(() => choose(base, "constructor", true)).toThrow("no setting");
   writeFileSync(join(base, "settings.json"), "{");
-  expect(settingsOf(base)).toMatchObject({ apart: true, review: true, confirm: true });
+  expect(settingsOf(base)).toMatchObject({ apart: "auto", review: true, confirm: true });
   expect(existsSync(shop)).toBe(false);
 });

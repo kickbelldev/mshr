@@ -49,4 +49,5 @@ export { dueAt, endTurn, isWhen, listSchedules, nextTime, readSchedule, removeSc
 export { amendWork, isInside, isLoose, listWorks, missingWork, newWorkId, placeOfWork, placesOf, readWork, resultsOf, saveWork, workDir, workGraph, workIdOf, type Work, type WorkTree } from "./works.js";
 export { answerTool, askToUse, dropProjectTools, projectTools, revokeTools, toolAsks, type Grant, type ToolAnswer, type ToolAsk } from "./tool-use.js";
 export { noteApplied, noteChanges, notedWorks, tidyUnapplied, unappliedBrief, unappliedIn, type Unapplied } from "./unapplied.js";
+export { askWorktree, canChoose, dropWorktreeAsk, worktreeAsk, type WorktreeAsk } from "./worktree-ask.js";
 export { applyTrees, branchTrees, canPart, catchUp, commitOnto, freshen, isApplied, makeTrees, removeWork, settleTrees, tidyTrees, toBranch, type Taken } from "./work-trees.js";
