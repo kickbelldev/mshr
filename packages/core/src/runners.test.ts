@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runWorker } from "./engine.js";
-import { validateGraph } from "./graph.js";
+import { planWarnings, validateGraph } from "./graph.js";
 import { patchGraph } from "./patch.js";
 import { launchOf, PRESET_RUNNERS, resolveNodeRunner } from "./runners.js";
 import { deriveState } from "./state.js";
@@ -590,10 +590,49 @@ it("opens a graph folder outside the repository to the built-in runners, and lea
   expect(launch("codex", true).command).toContain('--add-dir "$MSHR_DIR"');
   // 앱은 Git 저장소가 아닌 폴더에서도 일을 맡긴다. 터미널에서 돌릴 때는 codex의 확인을 그대로 둔다.
   expect([false, true].map((away) => launch("codex", away).command.includes("--skip-git-repo-check"))).toEqual([false, true]);
-  // 웹은 사용자가 허락한 일(MSHR_WEB)에서만 열린다.
+  // 웹은 MSHR_WEB이 있을 때만 열린다.
   const seen = (command: string, web: string) => execFileSync("sh", ["-c", `claude() { printf '%s\\n' "$@"; }; codex() { claude "$@"; }; ${command}`], { encoding: "utf8", env: { ...process.env, MSHR_WEB: web, MSHR_PROMPT_FILE: "/dev/null" } });
   for (const [runner, open] of [["claude", ",WebSearch,WebFetch"], ["codex", "web_search=live"]] as const) expect([seen(launch(runner, true).command, "1").includes(open), seen(launch(runner, true).command, "").includes(open.slice(1))]).toEqual([true, false]);
   expect(launchOf({ command: "my-claude" }, true)).toEqual({ command: "my-claude", steps: false });
+});
+
+describe("web access of a headless agent", () => {
+  afterEach(() => void vi.unstubAllEnvs());
+  const show = 'echo "web=$MSHR_WEB"';
+  /** user: 데스크톱 앱이 물려준 사용자의 선택. 터미널에서는 없다. */
+  const seen = async (web: boolean | undefined, user: string | undefined, more: object = {}) => {
+    vi.stubEnv("MSHR_WEB", user);
+    store.append({ type: "plan", graph: { version: 1, runner: "show", runners: { show }, nodes: { a: { agent: "x", ...(web === undefined ? {} : { web }), ...more } } } });
+    await runWorker(store, { pollMs: 20 });
+    return deriveState(store.events()).nodes.get("a");
+  };
+
+  it("follows the node, and never opens what the user refused in the app", async () => {
+    const rows: [web: boolean | undefined, user: string | undefined, gets: string][] = [
+      [undefined, undefined, ""], [true, undefined, "1"], [false, undefined, ""],
+      [undefined, "1", "1"], [true, "1", "1"], [false, "1", ""],
+      [undefined, "", ""], [true, "", ""],
+    ];
+    for (const [web, user, gets] of rows) {
+      // title은 캐시 키에 들지 않으므로 지시문을 달리해 매번 돌게 한다.
+      expect([web, user, (await seen(web, user, { agent: `${web} ${user}` }))?.summary?.trim()]).toEqual([web, user, `web=${gets}`]);
+    }
+    expect((await seen(undefined, "", { env: { MSHR_WEB: "1" } }))?.summary?.trim()).toBe("web=");
+  });
+
+  it("runs the node again when its web access changes", async () => {
+    expect((await seen(undefined, undefined))?.status).toBe("succeeded");
+    expect((await seen(undefined, undefined))?.status).toBe("cached");
+    expect(await seen(true, undefined)).toMatchObject({ status: "succeeded", summary: expect.stringContaining("web=1") });
+  });
+
+  it("says so at plan time when the user refused it", () => {
+    const warned = () => planWarnings({ version: 1, nodes: { a: { agent: "look it up", web: true }, b: { agent: "think" } } }).filter((w) => w.message.includes("web")).map((w) => w.node);
+    vi.stubEnv("MSHR_WEB", undefined);
+    expect(warned()).toEqual([]);
+    vi.stubEnv("MSHR_WEB", "");
+    expect(warned()).toEqual(["a"]);
+  });
 });
 
 it("opens the folder the project shares, without changing what the cache key is made from", () => {

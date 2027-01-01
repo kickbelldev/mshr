@@ -15,7 +15,7 @@ import { patchGraph, StaleGraph } from "./patch.js";
 import { currentPlan } from "./plan.js";
 import { budgetRecorded, heldForList, nextReshape, skipReason } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
-import { buildPrompt, DEFAULT_RUNNER_MAX, HOST, launchOf, resolveNodeRunner } from "./runners.js";
+import { buildPrompt, DEFAULT_RUNNER_MAX, HOST, launchOf, resolveNodeRunner, webEnv } from "./runners.js";
 import { upper } from "./upper.js";
 import { handedSkillsDir, handOutSkills, type TaskSkill } from "./skills.js";
 import { deriveState, launchable, upstreamOf, type GraphState } from "./state.js";
@@ -262,7 +262,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           stdinFile: promptFile,
           env: {
             ...opts.agentEnv, MSHR_ROOT: node.env?.MSHR_ROOT ?? store.root, MSHR_GRAPH: node.env?.MSHR_GRAPH ?? store.graph ?? "main", MSHR_DIR: store.dir,
-            MSHR_PROMPT_FILE: promptFile, MSHR_SKILLS_DIR: handedSkillsDir(store), ...(shared ? { MSHR_SHARED_DIR: shared.dir } : {}), MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id),
+            MSHR_PROMPT_FILE: promptFile, MSHR_SKILLS_DIR: handedSkillsDir(store), ...(shared ? { MSHR_SHARED_DIR: shared.dir } : {}), MSHR_NODE: id, ...runner.modelEnv, ...webEnv(node), ...dataEnv(store, state, id),
           },
           agent: true,
           onFail: onFail(id, node, isolated),

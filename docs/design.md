@@ -87,7 +87,7 @@ nodes:
 | `envInputs` | 결과에 영향을 주는 바깥 환경 변수의 이름 목록. 아래 5절 캐시 참고. |
 | `outputs` | 노드가 만드는 파일 glob. 아래 5절 캐시 참고. |
 
-그 밖의 필드(`title`, `retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `team`, `role`, `review`, `report`)는 [그래프 파일 문서](graph-file.ko.md)의 노드 필드 표에 있다.
+그 밖의 필드(`title`, `retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `web`, `team`, `role`, `review`, `report`)는 [그래프 파일 문서](graph-file.ko.md)의 노드 필드 표에 있다.
 
 노드 id는 `[a-z0-9][a-z0-9_-]*`(`each.from` 템플릿 노드는 `[a-z0-9{][a-z0-9_{}-]*`이며 `{이름}`을 포함한다). 그래프는 사이클이 없어야 한다.
 
@@ -288,7 +288,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh init` | `.mshr/` 상태 디렉터리 생성 |
 | `msh -g <name>` / `msh -C <dir>` | 이름 있는 그래프 선택(`MSHR_GRAPH`) / 프로젝트 폴더 지정(물려받은 환경 무시) |
 | `msh plan [file|-] [--replace]` | 그래프 파일 검증 후 현재 그래프로 적재 (기본 `mshr.yaml`) |
-| `msh add <id> --run "..." / --agent "..." / --approve "..." [--needs a,b]` | 노드 추가 (`--inputs`, `--outputs`, `--runner`, `--model`, `--team`, `--role`, `--review`, `--retries`, `--fixes`, `--cwd`, `--timeout`, `--fingerprint exit`, `--replace`) |
+| `msh add <id> --run "..." / --agent "..." / --approve "..." [--needs a,b]` | 노드 추가 (`--inputs`, `--outputs`, `--runner`, `--model`, `--web`, `--team`, `--role`, `--review`, `--retries`, `--fixes`, `--cwd`, `--timeout`, `--fingerprint exit`, `--replace`) |
 | `msh rm <id>...` | 노드 삭제 (돌던 노드는 프로세스도 끝냄) |
 | `msh dep <id> --needs a,b` | 의존 관계 변경 (`--needs ""`로 비우기) |
 | `msh rerun <id>... [--note "..."]` | 캐시를 무시하고 다시 실행 (`--note`는 agent 노드에 재시도 피드백 전달) |
@@ -358,7 +358,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 
 ### 헤드리스 러너 (구현됨)
 
-agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh가 헤드리스 에이전트 CLI를 띄워 병렬로 실행한다. 프리셋은 `claude`(`claude -p --output-format json --permission-mode acceptEdits`, 셸 명령은 아래 소통용 msh 명령만 허용, 모델 환경 변수 반영), `codex`(`codex exec --sandbox workspace-write`, 프로젝트의 `.mshr`에도 쓰기 허용, 모델·추론 강도 환경 변수 반영)이고, 기록이 저장소 밖에 있는 작업(`@<id>`)이면 둘 다 그 폴더(`MSHR_DIR`)를 열어 준다. 그런 작업은 Git 저장소가 아닌 폴더에서도 돌아서, `codex`에는 `--skip-git-repo-check`도 붙인다. 내장 `claude`는 실제로는 한 일을 줄마다 찍는 `stream-json`으로 띄운다(`runners.ts`의 `launchOf`). 마지막 결과 줄만 `log`에 남기고 나머지는 `runs/<node>/steps.jsonl`에 적어, 도는 동안 데스크톱 앱이 읽는다. 뒤 작업과 캐시, 요약이 보는 `log`는 `--output-format json`일 때와 같다. `codex`는 로그인 셸을 끄고(`-c allow_login_shell=false`) 띄운다: 로그인 셸은 `PATH`의 순서를 바꿔 지금 도는 msh 대신 전에 깐 msh를 찾는다. `msh members up`으로 띄우는 `codex`도 같다. `~/.zshenv`는 그래도 읽히므로 거기서 `PATH` 앞에 넣은 msh는 막지 못한다. 폴더를 여는 것과 Git 확인, 찍는 방식, 셸의 종류는 하는 일을 바꾸지 않아 캐시 키에는 넣지 않는다. 데스크톱 앱에서 사용자가 웹을 허락한 일이면 리드가 `MSHR_WEB=1`을 물려주고, `launchOf`가 둘에게 웹 검색을 연다(`claude`는 `WebSearch`·`WebFetch`, `codex`는 `web_search=live`). 이것도 캐시 키에 넣지 않는다. 그래프의 `runners`에서 명령을 덮어쓰거나 새로 정의한다. 프롬프트(지시문, 상위 요약, 재시도 피드백)는 stdin과 `MSHR_PROMPT_FILE`로 전달한다. 에이전트의 답이 요약이 되고(길면 핵심인 첫 줄과 마지막 줄들), `FAILED:` 줄이나 0이 아닌 종료 코드는 실패다. 러너의 로그와 종료 코드는 `agent-output.ts`만 해석한다. 답은 `claude`면 결과 JSON, `codex`면 진행 기록 뒤의 마지막 답에서 읽고, 그 밖의 러너는 출력 전체를 답으로 본다. `claude`의 결과 JSON이 오류를 알리면 종료 코드와 상관없이 그 이유가 요약의 첫 줄(`agent error: ...`)이 된다. 러너별 동시 실행 상한(`max`, 기본 3). `msh rerun <id> --note "..."`는 다음 시도의 프롬프트에 피드백을 붙인다.
+agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh가 헤드리스 에이전트 CLI를 띄워 병렬로 실행한다. 프리셋은 `claude`(`claude -p --output-format json --permission-mode acceptEdits`, 셸 명령은 아래 소통용 msh 명령만 허용, 모델 환경 변수 반영), `codex`(`codex exec --sandbox workspace-write`, 프로젝트의 `.mshr`에도 쓰기 허용, 모델·추론 강도 환경 변수 반영)이고, 기록이 저장소 밖에 있는 작업(`@<id>`)이면 둘 다 그 폴더(`MSHR_DIR`)를 열어 준다. 그런 작업은 Git 저장소가 아닌 폴더에서도 돌아서, `codex`에는 `--skip-git-repo-check`도 붙인다. 내장 `claude`는 실제로는 한 일을 줄마다 찍는 `stream-json`으로 띄운다(`runners.ts`의 `launchOf`). 마지막 결과 줄만 `log`에 남기고 나머지는 `runs/<node>/steps.jsonl`에 적어, 도는 동안 데스크톱 앱이 읽는다. 뒤 작업과 캐시, 요약이 보는 `log`는 `--output-format json`일 때와 같다. `codex`는 로그인 셸을 끄고(`-c allow_login_shell=false`) 띄운다: 로그인 셸은 `PATH`의 순서를 바꿔 지금 도는 msh 대신 전에 깐 msh를 찾는다. `msh members up`으로 띄우는 `codex`도 같다. `~/.zshenv`는 그래도 읽히므로 거기서 `PATH` 앞에 넣은 msh는 막지 못한다. 폴더를 여는 것과 Git 확인, 찍는 방식, 셸의 종류는 하는 일을 바꾸지 않아 캐시 키에는 넣지 않는다. 노드에 `web: true`가 있으면 둘에게 웹 검색을 연다(`claude`는 `WebSearch`·`WebFetch`, `codex`는 `web_search=live`). 러너는 `MSHR_WEB`(`1` 또는 빈 값)으로 받고, 값은 `runners.ts`의 `webEnv`만 정한다. 데스크톱 앱의 리드는 사용자가 웹을 허락했으면 `MSHR_WEB=1`을, 아니면 빈 값을 물려준다. 노드에 `web`이 없으면 이 값을 따르고, 빈 값이면 노드의 `web: true`도 열지 못한다(`msh plan`이 알린다). 노드의 `web`은 캐시 키에 넣고, 앱이 물려준 값은 넣지 않는다. 그래프의 `runners`에서 명령을 덮어쓰거나 새로 정의한다. 프롬프트(지시문, 상위 요약, 재시도 피드백)는 stdin과 `MSHR_PROMPT_FILE`로 전달한다. 에이전트의 답이 요약이 되고(길면 핵심인 첫 줄과 마지막 줄들), `FAILED:` 줄이나 0이 아닌 종료 코드는 실패다. 러너의 로그와 종료 코드는 `agent-output.ts`만 해석한다. 답은 `claude`면 결과 JSON, `codex`면 진행 기록 뒤의 마지막 답에서 읽고, 그 밖의 러너는 출력 전체를 답으로 본다. `claude`의 결과 JSON이 오류를 알리면 종료 코드와 상관없이 그 이유가 요약의 첫 줄(`agent error: ...`)이 된다. 러너별 동시 실행 상한(`max`, 기본 3). `msh rerun <id> --note "..."`는 다음 시도의 프롬프트에 피드백을 붙인다.
 
 노드의 `model`(`fast`·`default`·`deep` 또는 모델 이름)은 러너에 환경 변수로 간다: `MSHR_MODEL_TIER`, `MSHR_MODEL`, `MSHR_REASONING_EFFORT`. 등급은 러너 이름의 등급표(`core/model.ts`)대로 바뀐다: `claude`는 fast→haiku, deep→opus, `codex`는 fast→추론 강도 low, deep→high. 해당 없는 값은 빈 값이라 워커가 물려받은 값이 새지 않는다. Core의 `resolveNodeRunner`는 적용할 러너 이름·명령과 모델 환경 변수를 확정하고, 설정한 동시 실행 상한을 워커에 전달한다. 워커의 실행과 캐시 판정, `msh why`가 이 값을 사용한다. 같은 명령을 쓰더라도 모델 환경이 달라지면 다시 실행한다. 동시 실행 상한만 바뀌면 캐시를 재사용한다.
 
