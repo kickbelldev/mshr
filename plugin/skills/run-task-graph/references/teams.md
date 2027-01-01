@@ -15,7 +15,7 @@ teams:
 org: { maxMembers: 4, maxPerTeam: 2 }
 nodes:
   impl-csv: { agent: "Implement src/csv.js per SPEC.md", team: data, role: dev }
-  test-csv: { run: "node --test test/csv.test.js", needs: [impl-csv], inputs: ["src/csv.js", "test/csv.test.js"] }
+  test-csv: { run: "node --test test/csv.test.js", needs: [impl-csv], inputs: ["src/csv.js", "test/csv.test.js"], fixes: impl-csv }
 ```
 
 ```sh

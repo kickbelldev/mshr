@@ -415,12 +415,14 @@ export interface PlanWarning {
   message: string;
 }
 
-const AGENT_TEXT_LONG = 700;
-
 /**
- * 쪼개기 점검: 그래프가 덜 쪼개졌을 때 흔한 모양을 알려 준다 (오류는 아니다).
+ * 나누기 점검 (오류는 아니다). 한 단위는 따로 확인하고, 틀리면 그것만 다시 시킬 수 있는 결과물 하나다.
+ * 그래서 지시문의 길이나 파일 수는 보지 않는다: 읽을 파일이나, 함께 맞아야 하는 코드와 테스트까지 세게 된다.
  * - 검사(run 노드)가 바로 뒤따르지 않는 agent 노드
- * - 결과물 여러 개를 한 번에 요구하는 agent 노드 (파일 경로 3개 이상, 번호 목록 3개 이상, 아주 긴 지시)
+ * - 따로 확인되는 결과물 여러 개를 한 번에 맡은 agent 노드 (separateParts)
+ * - 따로 확인되지 않는 agent 노드들: 검사 하나가 여럿을 함께 본다
+ * - 실패해도 되돌릴 곳이 없는 검사
+ * - 서로의 덜 끝난 일 때문에 실패할 수 있는 검사 (sharedCommands)
  * - agent 노드가 여럿인데 한 번에 하나씩만 돌 수 있는 그래프
  */
 const FILE_RE = /[\w.-]+\/[\w./-]*\.\w+|\b[\w-]+\.(?:ts|js|mjs|py|md|json|yaml|go|rs)\b/g;
@@ -467,6 +469,80 @@ function changesThings(text: string): boolean {
   return /\b(fix|implement|write|edit|add|create|change|update|refactor|build|make|rename|remove|delete|port|migrate)\b|고쳐|고치|구현|작성|추가|수정|만들|바꿔|바꾸|변경|삭제|옮겨/i.test(said);
 }
 
+/** 이 노드가 확인하는 agent 노드들: 앞에서 가장 가까운 것만. 명령은 지나가고, 승인은 넘지 않는다. */
+function agentsBefore(graph: GraphSpec, id: string): Set<string> {
+  const out = new Set<string>();
+  const seen = new Set<string>();
+  const walk = (at: string) => {
+    for (const dep of graph.nodes[at]?.needs ?? []) {
+      if (seen.has(dep)) continue;
+      seen.add(dep);
+      if (graph.nodes[dep]?.agent !== undefined) out.add(dep);
+      else if (graph.nodes[dep]?.run !== undefined) walk(dep);
+    }
+  };
+  walk(id);
+  for (const a of [...out]) for (const earlier of ancestors(graph, a)) out.delete(earlier);
+  return out;
+}
+
+const fewOf = (names: string[]) => names.slice(0, 5).join(", ") + (names.length > 5 ? ` and ${names.length - 5} more` : "");
+
+/** 한 agent 노드가 맡은 것 가운데 따로 확인되는 부분들. 없으면 undefined. */
+function separateParts(graph: GraphSpec, id: string): string | undefined {
+  // 저마다 다른 파일을 바꾸라는 목록. 한 결과물의 요구 사항을 적은 목록은 파일을 저마다 적지 않는다.
+  const seen = new Set<string>();
+  const items = (graph.nodes[id]!.agent ?? "").split(/^\s*(?:\d+[.)]|[-*])\s+/m).slice(1).filter((item) => {
+    const read = filesToRead(item);
+    const own = [...filesToChange(item)].filter((f) => !read.has(f) && !seen.has(f));
+    for (const f of own) seen.add(f);
+    return own.length > 0;
+  });
+  if (items.length >= 3) return `${items.length} listed items that each change their own file`;
+  // 바로 뒤의 검사들이 서로 겹치지 않는 파일을 본다.
+  const checks = Object.entries(graph.nodes).filter(([, n]) => n.run !== undefined && n.inputs?.length && (n.needs ?? []).includes(id));
+  const apart = (a: string[], b: string[]) => !a.some((x) => b.some((y) => globMatches(x, y) || globMatches(y, x)));
+  if (checks.length >= 2 && checks.every(([, a], i) => checks.slice(i + 1).every(([, b]) => apart(a.inputs!, b.inputs!)))) return `${fewOf(checks.map(([c]) => c))} check different files`;
+  return undefined;
+}
+
+/** 무언가를 만든 agent 노드들을 확인하는 명령들. */
+const checksOf = (graph: GraphSpec) =>
+  Object.entries(graph.nodes)
+    .filter(([, n]) => n.run !== undefined && !n.optional)
+    .map(([id, node]) => {
+      const after = [...agentsBefore(graph, id)].filter((a) => changesThings(graph.nodes[a]!.agent ?? ""));
+      // 실행 중에 펼치는 템플릿은 아직 한 노드지만, 항목마다 펼쳐지지 않는 검사는 그 여럿을 함께 본다.
+      const many = after.length > 1 || (!isDynamicEach(node.each) && after.some((a) => isDynamicEach(graph.nodes[a]!.each)));
+      return { id, node, after, many };
+    })
+    .filter(({ after }) => after.length > 0);
+
+/** 서로 기다리지 않는 agent 노드들 뒤에서 똑같은 명령을 돌리는 검사들. 먼저 끝난 쪽이 아직 안 끝난 쪽 때문에 실패한다. */
+function sharedCommands(graph: GraphSpec): string[][] {
+  const same = new Map<string, string[]>();
+  for (const [id, n] of Object.entries(graph.nodes)) {
+    if (n.run === undefined || agentsBefore(graph, id).size === 0) continue;
+    const command = JSON.stringify([n.run, n.cwd ?? "", Object.entries(n.env ?? {}).sort()]);
+    same.set(command, [...(same.get(command) ?? []), id]);
+  }
+  const out: string[][] = [];
+  for (const [command, ids] of same) {
+    const beside = ids.filter((a) => ids.some((b) => {
+      if (a === b || ancestors(graph, a).has(b) || ancestors(graph, b).has(a)) return false;
+      const [before, other] = [agentsBefore(graph, a), agentsBefore(graph, b)];
+      return [...before].some((x) => !other.has(x)) && [...other].some((x) => !before.has(x));
+    }));
+    if (beside.length > 1) out.push(beside);
+    // 실행 중에 펼치는 템플릿은 아직 한 노드지만, 항목마다 달라지는 것이 없으면 모두 같은 명령이 된다.
+    else if (!/\{\w+\}/.test(command)) {
+      const each = ids.filter((id) => isDynamicEach(graph.nodes[id]!.each) && [...agentsBefore(graph, id)].some((a) => isDynamicEach(graph.nodes[a]!.each)));
+      if (each.length > 0) out.push(each);
+    }
+  }
+  return out;
+}
+
 function unknownFields(graph: GraphSpec): PlanWarning[] {
   const out: PlanWarning[] = [];
   for (const [id, node] of Object.entries(graph.nodes)) {
@@ -486,13 +562,23 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
   for (const [id, node] of agents) {
     const checked = Object.values(nodes).some((m) => m.run !== undefined && (m.needs ?? []).includes(id));
     if (!checked && !isDynamicEach(node.each) && changesThings(node.agent ?? "")) out.push({ node: id, message: "no check runs right after this agent node; add a run node (test, lint, format check) that needs it, ideally with fixes: " + id });
-    const text = node.agent ?? "";
-    const files = filesToChange(text);
-    const numbered = (text.match(/^\s*(?:\d+[.)]|[-*])\s+/gm) ?? []).length;
-    if (files.size >= 3 || numbered >= 3 || text.length > AGENT_TEXT_LONG) {
-      const why = files.size >= 3 ? `${files.size} files` : numbered >= 3 ? `${numbered} listed items` : `${text.length} characters`;
-      out.push({ node: id, message: `this agent node asks for several things (${why}); one agent node per deliverable runs in parallel and reruns less. If the parts are only known later, add a node that lists them and use each: { from: ... }` });
-    }
+    const parts = separateParts(graph, id);
+    if (parts) out.push({ node: id, message: `this agent node has parts that can be checked separately (${parts}); give each part its own agent node and check, so they run in parallel and only the one that fails is redone. Keep together what only passes together. If the parts are only known later, add a node that lists them and use each: { from: ... }` });
+  }
+  const checks = checksOf(graph);
+  const alone = new Set(checks.flatMap(({ after, many }) => (many ? [] : after)));
+  for (const { id, after, many } of checks) {
+    const together = after.filter((a) => !alone.has(a));
+    if (many && (together.length > 1 || together.some((a) => isDynamicEach(nodes[a]!.each)))) out.push({ node: id, message: `this is the only check for ${fewOf(together)}; give each its own check with \`fixes\`, so only the one that fails is redone. If they only pass together, they are one piece of work: use one agent node` });
+    for (const a of together) alone.add(a);
+  }
+  // 여럿을 함께 보는 검사는 어느 쪽 탓인지 모르므로, 하나만 보는 검사에만 되돌리라고 한다.
+  // 되돌리는 검사를 이미 지나온 명령은 배포나 병합처럼 검사가 아닌 때가 많아 묻지 않는다.
+  const sendsBack = (id: string, agent: string) => [nodes[id]?.fixes ?? []].flat().includes(agent);
+  const stuck = checks.filter(({ id, after, many }) => !many && ![id, ...ancestors(graph, id)].some((c) => sendsBack(c, after[0]!)));
+  if (stuck.length > 0) out.push({ message: `if ${fewOf(stuck.map((c) => c.id))} fail${stuck.length > 1 ? "" : "s"}, the run stops there until you send the work back; where the agent node before it can act on the output, add \`fixes\` to send it back right away (on ${stuck[0]!.id}, fixes: ${stuck[0]!.after[0]})` });
+  for (const ids of sharedCommands(graph)) {
+    out.push({ node: ids[0], message: `${ids.length > 1 ? `${fewOf(ids)} run the same command after different agent nodes` : "every item runs the same command"}, so a check can fail on another item's unfinished work; make each one check only its own item, and run the whole suite once after them` });
   }
   // 지시문이 읽으라는 파일(명세, 브리프)이 inputs에 없으면, 그 파일을 고쳐도 agent 노드는 캐시로 넘어간다.
   for (const [id, node] of agents) {

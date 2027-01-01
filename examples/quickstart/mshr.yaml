@@ -12,6 +12,7 @@ nodes:
     run: node --check src/cart.mjs
     needs: [fix]
     inputs: [src/cart.mjs]
+    fixes: fix
   test:
     title: Tests
     run: node --test
