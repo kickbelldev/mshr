@@ -154,6 +154,7 @@
   "Results it builds on": "Resultados en los que se basa",
   "Suggested answers": "Respuestas sugeridas",
   "Changed since you were last asked: {files}": "Cambió desde la última pregunta: {files}",
+  "Changed while {steps} ran: {files}. Finished steps are not repeated.": "Cambió mientras se ejecutaba {steps}: {files}. Los pasos terminados no se repetirán.",
   "Not checked as they are now: {files}": "Sin comprobar en su estado actual: {files}",
   "Choose one": "Elige una opción",
   "Recommended": "Recomendado",

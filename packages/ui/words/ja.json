@@ -154,6 +154,7 @@
   "Results it builds on": "もとになる結果",
   "Suggested answers": "回答の候補",
   "Changed since you were last asked: {files}": "前回の質問のあとに変わったファイル: {files}",
+  "Changed while {steps} ran: {files}. Finished steps are not repeated.": "{steps} の実行中に変わったファイル: {files}。終わった作業は繰り返しません。",
   "Not checked as they are now: {files}": "今の内容では確認していないファイル: {files}",
   "Choose one": "案を 1 つ選ぶ",
   "Recommended": "おすすめ",

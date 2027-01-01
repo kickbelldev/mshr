@@ -194,6 +194,7 @@ describe("sceneOf", () => {
     const told = JSON.stringify(ask({ changed: ["a.js", "b.js"], unchecked: ["c.js"] }));
     expect(told).toContain("Changed since you were last asked: a.js, b.js");
     expect(told).toContain("Not checked as they are now: c.js");
+    expect(JSON.stringify(ask({ changed: ["a.js"], during: ["준비"] }))).toContain("Changed while 준비 ran: a.js. Finished steps are not repeated.");
   });
 
   it("writes what the app reads", async () => {

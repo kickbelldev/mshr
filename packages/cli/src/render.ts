@@ -181,6 +181,7 @@ export function renderApproval(a: PendingApproval): string[] {
     `waiting for the user (${a.id}): ${a.question}`,
     ...(a.options ?? []).map((o) => `  option ${JSON.stringify(o.value)}${o.value === a.recommend ? " (recommended)" : ""}${o.text === o.value ? "" : `: ${o.text}`}`),
     ...(a.changed ? [`  changed since the user was last asked: ${listFiles(a.changed)}`] : []),
+    ...(a.during ? [`  they changed while ${listFiles(a.during)} ran, and msh can't tell whether that step or someone else changed them. If the user approves, finished steps are not repeated. Files that a step is meant to change belong in its outputs; msh doesn't ask about those`] : []),
     ...(a.unchecked ? [`  not checked as they are now, because they kept changing during the checks: ${listFiles(a.unchecked)}`] : []),
     `  ask the user${a.options ? " to pick one" : ""}, then record what they answered. approved: ${a.approve}`,
     `  not approved: ${a.reject}`,
