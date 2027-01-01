@@ -19,6 +19,7 @@ export function editOps(command: string, rest: string[], values: ReturnType<type
     if (values.timeout !== undefined) node.timeout = Number(values.timeout);
     if (values.runner !== undefined) node.runner = values.runner;
     if (values.model !== undefined) node.model = values.model;
+    if (values.web !== undefined) node.web = values.web;
     if (values.skills !== undefined) node.skills = values.skills.flatMap((v) => list(v));
     if (values.team !== undefined) node.team = values.team;
     if (values.role !== undefined) node.role = values.role;
