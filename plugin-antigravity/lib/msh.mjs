@@ -25108,7 +25108,22 @@ function membersActive(state, members) {
 }
 
 // packages/core/dist/git-tree.js
+import { execFile } from "node:child_process";
 var LARGE = 4 << 20;
+function runGit(cwd, args, env, { input, slow } = {}) {
+  const options = { cwd, env: { ...env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 64 << 20, timeout: slow ? 0 : 2e4 };
+  return new Promise((done, fail) => {
+    const child = execFile("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.safecrlf=false", ...args], options, (error, out, err) => {
+      if (!error)
+        return done(String(out));
+      const said2 = String(err).trim().split("\n").slice(0, 3).join("\n");
+      fail(Object.assign(new Error(said2 || error.message), { code: error.code, stdout: String(out) }));
+    });
+    child.stdin.on("error", () => {
+    });
+    child.stdin.end(input);
+  });
+}
 
 // packages/core/dist/gc.js
 import { lstatSync as lstatSync4, readdirSync as readdirSync5, readFileSync as readFileSync15, realpathSync as realpathSync4, rmSync as rmSync10, statSync as statSync8 } from "node:fs";
@@ -26234,11 +26249,12 @@ function workDir(id) {
 }
 var RESULTS = "results";
 var isLoose = ({ id, folders }) => folders.length === 1 && basename6(folders[0]) === RESULTS && dirname8(folders[0]) === physical(workDir(id));
+var placeOfWork = (work3) => work3.graph ? { cwd: work3.graph.root, graph: work3.graph.name } : { cwd: placesOf(work3)[0], graph: workGraph(work3.id) };
 function readWork(id) {
   if (!ID.test(id))
     return void 0;
   try {
-    const { project, title, archived, folders, trees, text: text4, at: at2, schedule, limit, graph } = JSON.parse(readFileSync18(join26(home(), id, "work.json"), "utf8"));
+    const { project, title, archived, folders, trees, apart, text: text4, at: at2, schedule, limit, graph } = JSON.parse(readFileSync18(join26(home(), id, "work.json"), "utf8"));
     if (typeof text4 !== "string" || typeof at2 !== "number" || !Array.isArray(folders) || !folders.length || !folders.every((f) => typeof f === "string"))
       return void 0;
     return {
@@ -26250,6 +26266,7 @@ function readWork(id) {
       ...typeof title === "string" && title ? { title } : {},
       ...archived === true ? { archived } : {},
       ...Array.isArray(trees) && trees.every((tree) => [tree?.repo, tree?.path, tree?.synced].every((v) => typeof v === "string")) ? { trees } : {},
+      ...apart === "auto" ? { apart } : {},
       ...typeof schedule === "string" ? { schedule } : {},
       ...typeof limit === "number" && limit > 0 ? { limit } : {},
       ...typeof graph?.root === "string" && typeof graph.name === "string" ? { graph: { root: graph.root, name: graph.name } } : {}
@@ -26970,7 +26987,14 @@ function saveDraft(root, name, digest2, home3) {
   return target;
 }
 
+// packages/project/dist/worktree-ask.js
+import { join as join34 } from "node:path";
+var fileOf2 = (id) => join34(workDir(id), "worktree-ask.json");
+var canChoose = ({ apart, trees }) => apart === "auto" && !trees?.length;
+var askWorktree = (id, why) => replaceFile(fileOf2(id), JSON.stringify({ why }) + "\n");
+
 // packages/project/dist/work-trees.js
+var canPart = (folder2, env) => runGit(folder2, ["rev-parse", "--verify", "--quiet", "HEAD"], env).then(() => true, () => false);
 var KEEP = 7 * 24 * 36e5;
 
 // packages/project/dist/index.js
@@ -27201,7 +27225,7 @@ import { resolve as resolve16 } from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // packages/cli/dist/mcp.js
-import { execFile } from "node:child_process";
+import { execFile as execFile2 } from "node:child_process";
 import { statSync as statSync11 } from "node:fs";
 import { resolve as resolve12 } from "node:path";
 import { createInterface } from "node:readline";
@@ -29641,7 +29665,7 @@ import { spawn as spawn2 } from "node:child_process";
 
 // packages/antigravity/dist/index.js
 import { existsSync as existsSync14 } from "node:fs";
-import { join as join34 } from "node:path";
+import { join as join35 } from "node:path";
 
 // packages/antigravity/dist/plugin-setup.js
 var PLUGIN_URL = `https://github.com/${PLUGIN_REPO}/tree/main/plugin-antigravity`;
@@ -29694,7 +29718,7 @@ function dispatch(task, ctx) {
   }
   const picked = pickSubagent(ctx.subagent, tier);
   const exactTier = typeof ctx.subagent === "object" && ctx.subagent[tier] !== void 0;
-  const own = !picked && existsSync14(join34(ctx.root, agentFile(name)));
+  const own = !picked && existsSync14(join35(ctx.root, agentFile(name)));
   return {
     tool: "invoke_subagent",
     agent: picked ?? (own ? name : BUILTIN),
@@ -29733,7 +29757,7 @@ var dist_default = connector;
 
 // packages/claude-code/dist/index.js
 import { existsSync as existsSync15 } from "node:fs";
-import { join as join35 } from "node:path";
+import { join as join36 } from "node:path";
 
 // packages/claude-code/dist/plugin-setup.js
 var marketplace = (cli) => rowsOf(cli.read(["plugin", "marketplace", "list", "--json"])).find((m) => m.name === MARKETPLACE_NAME);
@@ -29785,7 +29809,7 @@ function subagentType(ctx, tier = "default") {
   const picked = pickSubagent(ctx.subagent, tier);
   if (picked)
     return picked;
-  if (existsSync15(join35(ctx.root, AGENT_FILE)))
+  if (existsSync15(join36(ctx.root, AGENT_FILE)))
     return AGENT_NAME;
   return "general-purpose";
 }
@@ -29825,7 +29849,7 @@ var dist_default2 = connector2;
 // packages/codex/dist/index.js
 import { createHash as createHash6 } from "node:crypto";
 import { existsSync as existsSync16 } from "node:fs";
-import { join as join36 } from "node:path";
+import { join as join37 } from "node:path";
 
 // packages/codex/dist/plugin-setup.js
 function marketplace2(cli) {
@@ -29883,7 +29907,7 @@ function dispatch3(task, ctx) {
   const tier = c.tier ?? "default";
   const name = AGENTS2[tier];
   const picked = pickSubagent(ctx.subagent, tier);
-  const own = !picked && existsSync16(join36(ctx.root, agentFile2(name)));
+  const own = !picked && existsSync16(join37(ctx.root, agentFile2(name)));
   return {
     action: "spawn_agent",
     agent: picked ?? (own ? name : "worker"),
@@ -29964,11 +29988,11 @@ function selectModel(nodeModel, opts = {}) {
 
 // packages/t3code/dist/workflow.js
 import { homedir as homedir4 } from "node:os";
-import { join as join37 } from "node:path";
+import { join as join38 } from "node:path";
 var WORKFLOW_NAME = "mshr";
 var WORKFLOW_FILE = `${WORKFLOW_NAME}.ts`;
 function workflowsDir(env = process.env) {
-  return env.T3CODE_WORKFLOWS?.trim() || join37(homedir4(), ".t3", "workflows");
+  return env.T3CODE_WORKFLOWS?.trim() || join38(homedir4(), ".t3", "workflows");
 }
 function startCommand(root, graph = "main") {
   const input = JSON.stringify({ root, graph });
@@ -30327,9 +30351,9 @@ function spawnWorker(cli, store, plan, warn = () => {
 
 // packages/cli/dist/recent.js
 import { closeSync as closeSync5, mkdirSync as mkdirSync13, openSync as openSync5, readFileSync as readFileSync27, rmSync as rmSync15, statSync as statSync10 } from "node:fs";
-import { join as join38 } from "node:path";
+import { join as join39 } from "node:path";
 var MAX = 20;
-var file4 = () => join38(stateHome(), "projects.json");
+var file4 = () => join39(stateHome(), "projects.json");
 function load() {
   try {
     const list2 = JSON.parse(readFileSync27(file4(), "utf8"));
@@ -30510,7 +30534,7 @@ var TOOLS = [
 ];
 async function serveMcp(cli, version) {
   const run = (args, cwd, timeoutMs, input) => new Promise((done) => {
-    const child = execFile(process.execPath, [cli, ...args], { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const child = execFile2(process.execPath, [cli, ...args], { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? typeof err.code === "number" ? err.code : 1 : 0;
       done({ code, stdout: String(stdout), stderr: String(stderr) || (err && typeof err.code !== "number" ? err.message : "") });
     });
@@ -30708,7 +30732,7 @@ function mcpHandler({ version, run, readMap = commandMapReader(run), readRuns, r
 
 // packages/cli/dist/clients.js
 import { existsSync as existsSync17, mkdirSync as mkdirSync14, readFileSync as readFileSync28, writeFileSync as writeFileSync12 } from "node:fs";
-import { dirname as dirname13, join as join39 } from "node:path";
+import { dirname as dirname13, join as join40 } from "node:path";
 function dispatchContext(root, client, opts) {
   const ctx = { root, leadClient: leadClientOf() };
   if (opts.subagent !== void 0) {
@@ -30800,7 +30824,7 @@ function outputDispatch(connector5, tasks, data, out, notes = "", more = 0) {
 function writeSetupFiles(base, files, replace) {
   const states = [];
   for (const [rel, content] of Object.entries(files)) {
-    const path3 = join39(base, rel);
+    const path3 = join40(base, rel);
     const now = existsSync17(path3) ? readFileSync28(path3, "utf8") : void 0;
     if (now === content)
       states.push({ path: rel, state: "unchanged" });
@@ -30846,7 +30870,7 @@ function connectT3Workflow(root, replace, out) {
   const dir2 = workflowsDir();
   const msh = [process.execPath, process.argv[1]];
   const [file5] = writeSetupFiles(dir2, { [WORKFLOW_FILE]: workflowSource(msh) }, replace);
-  const path3 = join39(dir2, WORKFLOW_FILE);
+  const path3 = join40(dir2, WORKFLOW_FILE);
   const start = startCommand(root, process.env.MSHR_GRAPH?.trim() || "main");
   const lines = [
     "EXPERIMENTAL: T3 Code workflow driver for mshr graphs.",
@@ -30866,7 +30890,7 @@ function connectT3Workflow(root, replace, out) {
 import { spawnSync as spawnSync2 } from "node:child_process";
 import { accessSync, constants as constants2, statSync as statSync12 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { delimiter, join as join40 } from "node:path";
+import { delimiter, join as join41 } from "node:path";
 var COMMAND_TIMEOUT_MS = 18e4;
 var thisComputer = () => ({ path: process.env.PATH ?? "", home: homedir5(), root: "/" });
 var setups = () => Object.values(CONNECTORS).flatMap((c) => c.pluginSetup ? [[c.name, c.pluginSetup]] : []);
@@ -30879,8 +30903,8 @@ function runnable(path3) {
   }
 }
 function findCommand(setup2, host) {
-  const onPath = host.path.split(delimiter).filter(Boolean).map((dir2) => join40(dir2, setup2.command));
-  const places = (setup2.places ?? []).map((p) => p.startsWith("~/") ? join40(host.home, p.slice(2)) : join40(host.root, p));
+  const onPath = host.path.split(delimiter).filter(Boolean).map((dir2) => join41(dir2, setup2.command));
+  const places = (setup2.places ?? []).map((p) => p.startsWith("~/") ? join41(host.home, p.slice(2)) : join41(host.root, p));
   return [...onPath, ...places].find(runnable);
 }
 function call(file5, shown, args) {
@@ -31044,7 +31068,7 @@ function contextCommand(rest, out) {
 
 // packages/cli/dist/skills.js
 import { existsSync as existsSync18, mkdirSync as mkdirSync15 } from "node:fs";
-import { join as join41 } from "node:path";
+import { join as join42 } from "node:path";
 var plain = (text4) => text4.replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, "");
 var PLACES = ["shared", "claude-code", "codex"];
 function onlyTheUser(accept) {
@@ -31139,7 +31163,7 @@ function draftCommand(root, name, out) {
   if (process.env.MSHR_DESKTOP && process.env.MSHR_GRAPH)
     noteDraft(root, name, process.env.MSHR_GRAPH);
   const draft = checkDraft(root, name);
-  if (!existsSync18(join41(dir2, SKILL_FILE))) {
+  if (!existsSync18(join42(dir2, SKILL_FILE))) {
     out(`Write the skill in ${dir2}/${SKILL_FILE} (scripts and longer notes can go next to it):
 
 ${EXAMPLE(name)}
@@ -31211,6 +31235,29 @@ function skillsCommand(rest, values, out) {
     throw e instanceof UsageError ? e : new UsageError(e.message);
   }
   throw new UsageError(`usage: ${mshCommand("skills")} [list] | gather [name...] [--keep ${PLACES.join("|")}] [--accept <code>] | draft <name> | save <name> [--to personal|project|repo] [--accept <code>]`);
+}
+
+// packages/cli/dist/worktree.js
+async function worktreeCommand(why, out) {
+  const work3 = readWork(workIdOf(graphName()) ?? "");
+  if (!work3)
+    throw new UsageError("msh worktree is for work started in the mshr app. In a graph of your own, org: { isolation: worktree } gives each agent a worktree");
+  const places = placesOf(work3);
+  if (!canChoose(work3)) {
+    throw new UsageError(work3.trees?.length ? `this work is already in its own worktree: ${places[0]}` : "the user chose to have this work done in their own folder. Go on there");
+  }
+  if (!why.trim())
+    throw new UsageError(`say why in one short sentence, in the user's language: msh worktree "<why>"`);
+  if (!(await Promise.all(places.map((place) => canPart(place, process.env)))).includes(true)) {
+    throw new UsageError("a worktree needs a Git repository with a commit, and this folder is not one. Go on in the user's folder");
+  }
+  const { cwd, graph } = placeOfWork(work3);
+  const busy = [...deriveState(new Store(cwd, graph).events()).nodes].filter(([, { status }]) => status === "claimed" || status === "running").map(([id]) => id);
+  if (busy.length)
+    throw new UsageError(`these steps are being worked on in the user's folder: ${busy.join(", ")}. Finish them or put them back first (msh release, msh stop)`);
+  askWorktree(work3.id, why.trim());
+  out("noted. Do not edit anything now: end your turn, and the app starts you again in the worktree", { ok: true });
+  return 0;
 }
 
 // packages/cli/dist/commands-talk.js
@@ -31336,7 +31383,7 @@ var talkCommandHandlers = {
 // packages/cli/dist/members.js
 import { chmodSync as chmodSync2, mkdirSync as mkdirSync16, writeFileSync as writeFileSync13 } from "node:fs";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-import { basename as basename10, delimiter as delimiter2, dirname as dirname14, join as join42, resolve as resolve13 } from "node:path";
+import { basename as basename10, delimiter as delimiter2, dirname as dirname14, join as join43, resolve as resolve13 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync6 } from "node:child_process";
@@ -31815,7 +31862,7 @@ async function membersUp(store, opts) {
   const term = opts.term.startsWith(".") ? resolve13(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join42(store.runDir(`_member-${who.name}`), "boot.md");
+      const bootFile = join43(store.runDir(`_member-${who.name}`), "boot.md");
       writeFileSync13(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
@@ -31892,11 +31939,11 @@ function orgView(store) {
 }
 var mshOnPath = (store) => ({ PATH: `${mshShimDir(store)}${delimiter2}${process.env.PATH ?? "/usr/bin:/bin"}` });
 function mshShimDir(store) {
-  const dir2 = join42(store.dir, "bin");
+  const dir2 = join43(store.dir, "bin");
   mkdirSync16(dir2, { recursive: true });
   const self = fileURLToPath3(import.meta.url);
-  const cli = basename10(self) === "members.js" ? join42(dirname14(self), "index.js") : self;
-  const shim = join42(dir2, "msh");
+  const cli = basename10(self) === "members.js" ? join43(dirname14(self), "index.js") : self;
+  const shim = join43(dir2, "msh");
   writeFileSync13(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
@@ -32281,7 +32328,7 @@ var inspectionCommands = {
 import { spawn as spawn3 } from "node:child_process";
 import { readFileSync as readFileSync31, writeFileSync as writeFileSync14 } from "node:fs";
 import { constants as constants3 } from "node:os";
-import { join as join43, relative as relative8, resolve as resolve15 } from "node:path";
+import { join as join44, relative as relative8, resolve as resolve15 } from "node:path";
 var import_yaml4 = __toESM(require_dist(), 1);
 
 // packages/cli/dist/edits.js
@@ -32541,6 +32588,8 @@ Setup
                                Read and write the files in it as usual; notes link to each other as [[name]]
   msh context links <name>     what a note links to, and which notes link to it
   msh context rename <name> <new name>   rename a file there and change the links to it
+  msh worktree "<why>"         (the lead of work started in the mshr app, when the app leaves the choice to you) do this work in its own
+                               Git worktree, not in the user's folder. Then end your turn: the app starts you again there
   msh connect [${CLIENT_NAMES}] [--replace]   once per project: write the client's subagent definitions there and print how to
                                hand nodes to them (the Claude Code and Antigravity plugins already include them)
   msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
@@ -32938,7 +32987,7 @@ This address lets whoever opens it answer as the user, so give it only to the us
       process.stdout.write(html);
       return 0;
     }
-    const file5 = resolve15(values.out ?? join43(store.dir, "map.html"));
+    const file5 = resolve15(values.out ?? join44(store.dir, "map.html"));
     writeFileSync14(file5, html);
     if (values.open)
       openFile(file5);
@@ -33171,6 +33220,8 @@ async function main(argv) {
       return skillsCommand(rest, values, out);
     case "context":
       return contextCommand(rest, out);
+    case "worktree":
+      return worktreeCommand(context.text(), out);
     case "skill": {
       const path3 = skillPath(rest[0]);
       if (values.path)

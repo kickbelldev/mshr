@@ -305,6 +305,26 @@ pub fn choice(id: impl Into<ElementId>, on: bool, text: impl Into<SharedString>,
         .when(on, |this| this.font_weight(FontWeight::SEMIBOLD).child(icon(CHECK, 14., 2.4, theme.ink)))
 }
 
+/// 나란히 놓고 하나를 고르는 단추들의 바탕.
+pub fn segments(theme: &Theme) -> Div {
+    div().flex().flex_none().p(px(2.)).rounded(px(9.)).bg(theme.tint(0.05, theme.panel))
+}
+
+pub fn segment(id: impl Into<ElementId>, here: bool, text: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .h(px(26.))
+        .px(px(9.))
+        .rounded(px(7.))
+        .text_size(px(12.5))
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .map(|this| if here { this.bg(theme.panel).shadow_sm().font_weight(FontWeight::MEDIUM) } else { this.text_color(theme.muted) })
+        .child(text.into())
+}
+
 pub fn menu_rule(theme: &Theme) -> Div {
     div().h(px(1.)).my(px(4.)).bg(theme.line)
 }

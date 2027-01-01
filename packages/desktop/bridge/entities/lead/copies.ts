@@ -3,11 +3,12 @@
  * worktree 하나를 어떻게 만들고 합치는지는 @mshr/project의 work-trees.ts가 안다. 여기서 정하는 것은 언제 해도 되는가다.
  */
 import { appendFileSync, existsSync } from "node:fs";
-import { freshen, listWorks, makeTrees, placesOf, readWork, setupOf, tidyTrees, type Work } from "@mshr/project";
+import { dropWorktreeAsk, freshen, listWorks, makeTrees, placesOf, readWork, setupOf, tidyTrees, worktreeAsk, type Work } from "@mshr/project";
 import type { Env } from "../../lib/env.js";
 import { say } from "../../lib/words.js";
 import type { Trees } from "../work/folders.js";
 import { baseAfter, eventsOf, keepTrees, readLead, saveLead, type Record_ } from "./lead-file.js";
+import { movedLine } from "./log.js";
 import { setupLine } from "./setup.js";
 
 export class Copies {
@@ -40,19 +41,29 @@ export class Copies {
     return turn;
   }
 
-  /** 다시 시작하기 전에: 치운 worktree는 다시 만들고, 넣지 않은 것이 없으면 사용자의 지금 코드에서 시작하게 한다. */
-  renew(id: string): Promise<void> {
+  /**
+   * 다시 시작하기 전에: 치운 worktree는 다시 만들고, 넣지 않은 것이 없으면 사용자의 지금 코드에서 시작하게 한다.
+   * 리드가 worktree로 옮겨 달라고 했으면 이때 처음 만들고 true를 준다.
+   */
+  renew(id: string): Promise<boolean> {
     return this.inTurn(id, async () => {
       const [record, env] = [readLead(id), await this.env];
-      if (!record?.trees) return;
-      const lost = record.trees.every(({ path, gone }) => gone || !existsSync(path));
+      const ask = record && worktreeAsk(record);
+      if (!record || !(record.trees || ask)) return false;
+      // 아직 만들지 않았으면 치운 것과 같다.
+      const lost = (record.trees ?? []).every(({ path, gone }) => gone || !existsSync(path));
       const trees = lost ? await makeTrees(id, record.folders, env) : await freshen(record, env);
       // 사용자의 폴더를 그대로 두기로 한 일이라, 만들지 못하면 거기서 하지 않고 멈춘다.
       if (!trees.length) throw new Error(say("{folder} is no longer a Git repository.", { folder: record.folders[0]! }));
       keepTrees(id, trees);
       const now = readLead(id)!;
       saveLead({ ...now, base: baseAfter(record, now.base, trees) });
+      if (ask) {
+        appendFileSync(eventsOf(id), movedLine(ask.why));
+        dropWorktreeAsk(id);
+      }
       if (lost) this.needSetup(now);
+      return !!ask;
     });
   }
 

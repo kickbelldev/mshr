@@ -1,17 +1,17 @@
 //! 설정 화면: 어느 프로젝트에서나 쓰는 것. 전역 스킬, 연결된 서비스, 새 작업의 기본값, 이 앱의 언어. 스킬 하나를 읽고 고치는 판은 skills 기능에, 서비스의 판은 services 기능에 있다.
-//! 값과 어느 값이 이기는지는 @mshr/settings가 맡는다. 새 작업의 설정은 FLAGS에 한 줄을 더하면 여기와 프로젝트 설정(projects 기능)에 함께 보인다.
+//! 값과 어느 값이 이기는지는 @mshr/settings가 맡는다. 새 작업의 설정은 ITEMS에 한 줄을 더하면 여기와 프로젝트 설정(projects 기능)에 함께 보인다.
 
 use gpui::{AnyElement, Context, Div, Focusable, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
 
 use crate::{
     app::Desk,
     features::{
-        settings::{State, wire::Settings},
+        settings::{State, wire::{Settings, Way}},
         skills::{Then, wire::{Loose, Skill}},
     },
     lib::{
         input::Input,
-        parts::{BOOK, CHECK, CHECKED, CLOSE, GLOBE, PLUG, SEARCH, TOP, Hint, check, chip, icon, list, logo, pane_head, plain, primary, scrolled, small},
+        parts::{BOOK, CHECK, CHECKED, CLOSE, GLOBE, PLUG, SEARCH, TOP, Hint, check, chip, icon, list, logo, pane_head, plain, primary, scrolled, segment, segments, small},
         theme::Theme,
         wire::Tone,
         words::{self, Language},
@@ -24,24 +24,45 @@ use crate::{
 const LIST: f32 = 250.;
 const CARD: f32 = 680.;
 
-/// 켜고 끄는 새 작업의 설정. name은 @mshr/settings의 이름이다.
-pub struct Flag {
+/// 새 작업의 설정 하나. name은 @mshr/settings의 이름이다.
+pub struct Item {
     pub name: &'static str,
     pub text: &'static str,
-    /// 켜고 끄는 것만으로 알기 어려운 것
+    /// 이름만으로 알기 어려운 것
     pub note: Option<&'static str>,
-    pub now: fn(&Settings) -> bool,
+    pub ways: &'static [Named],
+    pub now: fn(&Settings) -> Way,
 }
 
-pub const FLAGS: [Flag; 3] = [
-    Flag { name: "apart", text: word!("Work in a worktree and leave my folder as it is"), note: None, now: |settings| settings.apart },
-    Flag {
-        name: "confirm",
-        text: word!("Let me check the result before it goes into my folder"),
-        note: Some(word!("When this is off, work that ends well is applied right away. If you changed the same files, nothing is applied and you are told.")),
-        now: |settings| settings.confirm,
+/// 고를 수 있는 값과 그 이름. usual: 프로젝트에서, 기본값이 이것일 때 기본값을 부르는 이름.
+pub struct Named {
+    pub way: Way,
+    pub name: &'static str,
+    pub usual: &'static str,
+}
+
+const SWITCH: &[Named] = &[Named { way: Way::On, name: word!("On"), usual: word!("Default (on)") }, Named { way: Way::Off, name: word!("Off"), usual: word!("Default (off)") }];
+
+pub const ITEMS: [Item; 3] = [
+    Item {
+        name: "apart",
+        text: word!("Work in a worktree instead of my folder"),
+        note: Some(word!("When the agent decides, it works in your folder for questions and small changes, and makes a worktree for large ones.")),
+        ways: &[
+            Named { way: Way::Auto, name: word!("Agent decides"), usual: word!("Default (agent decides)") },
+            Named { way: Way::On, name: word!("Always"), usual: word!("Default (always)") },
+            Named { way: Way::Off, name: word!("Never"), usual: word!("Default (never)") },
+        ],
+        now: |settings| settings.apart,
     },
-    Flag { name: "review", text: word!("Show me the plan before starting"), note: None, now: |settings| settings.review },
+    Item {
+        name: "confirm",
+        text: word!("Let me check what was done in a worktree before it goes into my folder"),
+        note: Some(word!("When this is off, work that ends well is applied right away. If you changed the same files, nothing is applied and you are told.")),
+        ways: SWITCH,
+        now: |settings| settings.confirm.into(),
+    },
+    Item { name: "review", text: word!("Show me the plan before starting"), note: None, ways: SWITCH, now: |settings| settings.review.into() },
 ];
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -289,9 +310,9 @@ impl Desk {
     /// 새 작업의 기본값. 프로젝트마다 다르게 고를 수 있고, 요청할 때 바꾼 것은 그 일에만 쓴다.
     fn work_defaults(&self, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let hover = theme.tint(0.025, theme.panel);
-        let rows = list(theme).children(FLAGS.iter().enumerate().map(|(index, Flag { name, text, note, now })| {
-            let on = now(works.settings.of(None));
-            div()
+        let rows = list(theme).children(ITEMS.iter().enumerate().map(|(index, Item { name, text, note, ways, now })| {
+            let way = now(works.settings.of(None));
+            let row = div()
                 .id(*name)
                 .flex()
                 .items_center()
@@ -300,12 +321,14 @@ impl Desk {
                 .px(px(16.))
                 .py(px(8.))
                 .text_size(px(13.5))
-                .cursor_pointer()
-                .when(index > 0, |this| this.border_t_1().border_color(theme.line))
-                .hover(move |style| style.bg(hover))
-                .child(check(on, theme))
-                .child(div().flex_1().min_w_0().child(words::say(text)).children(note.map(|note| small(theme).child(words::say(note)))))
-                .on_click(cx.listener(move |this, _, _, _| this.set(None, name, !on)))
+                .when(index > 0, |this| this.border_t_1().border_color(theme.line));
+            let text = div().flex_1().min_w_0().child(words::say(text)).children(note.map(|note| small(theme).child(words::say(note))));
+            if ways.len() > 2 {
+                let all = ways.iter().enumerate().map(|(n, one)| segment((*name, n), way == one.way, words::say(one.name), theme).on_click(cx.listener(|this, _, _, _| this.set(None, name, one.way)))).collect::<Vec<_>>();
+                return row.child(text).child(segments(theme).children(all));
+            }
+            let other = Way::from(way != Way::On);
+            row.cursor_pointer().hover(move |style| style.bg(hover)).child(check(way == Way::On, theme)).child(text).on_click(cx.listener(move |this, _, _, _| this.set(None, name, other)))
         }));
         vec![
             pane_head(say!("New work defaults"), None, say!("Each project and each request can choose otherwise"), theme).into_any_element(),

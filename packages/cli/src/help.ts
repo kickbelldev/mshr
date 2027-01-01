@@ -121,6 +121,8 @@ Setup
                                Read and write the files in it as usual; notes link to each other as [[name]]
   msh context links <name>     what a note links to, and which notes link to it
   msh context rename <name> <new name>   rename a file there and change the links to it
+  msh worktree "<why>"         (the lead of work started in the mshr app, when the app leaves the choice to you) do this work in its own
+                               Git worktree, not in the user's folder. Then end your turn: the app starts you again there
   msh connect [${CLIENT_NAMES}] [--replace]   once per project: write the client's subagent definitions there and print how to
                                hand nodes to them (the Claude Code and Antigravity plugins already include them)
   msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead

@@ -1,6 +1,7 @@
 /** 리드의 기록(lead.jsonl)에서 앱이 쓰는 것을 읽는다. 에이전트가 찍은 것 그대로에, 앱이 새 차례와 준비 명령을 한 줄씩 끼워 적는다. */
 import { Lines, sizeOf } from "../../lib/lines.js";
 import { AGENTS, type AgentName, type Entry } from "../agent/agents.js";
+import { say } from "../../lib/words.js";
 import { failureText, SETUP, type Setup } from "./setup.js";
 
 /** 앱이 로그에 직접 남기는 줄: 여기서 새 차례가 시작한다. text는 사용자가 한 말. 앱이 대신 전한 것(지도에서 한 답)이면 없다. */
@@ -10,6 +11,10 @@ export const turnLine = (text?: string): string => JSON.stringify({ type: TURN, 
 /** 앱이 로그에 직접 남기는 줄: 끝맺지 못한 차례 뒤에 따로 물어 안 비용. 묻지 못했으면 usd가 없다. */
 const COST = "mshr.cost";
 export const costLine = (session: string, usd: number | undefined): string => JSON.stringify({ type: COST, session, usd }) + "\n";
+
+/** 앱이 로그에 직접 남기는 줄: 리드의 부탁대로 여기서부터 worktree에서 일한다. */
+const MOVED = "mshr.moved";
+export const movedLine = (why: string): string => JSON.stringify({ type: MOVED, text: why }) + "\n";
 
 /** 사용자가 한 말과, 차례마다 리드가 마지막으로 한 말. failed: 준비 명령이 실패했다고 앱이 알리는 말. */
 export type Talk = { mine: boolean; text: string; failed?: true }[];
@@ -59,6 +64,10 @@ class Log {
     if (event.type === SETUP) {
       this.setup = event as Setup;
       if (this.setup.state === "failed") this.before = [...this.before, { mine: false, text: failureText(this.setup.failures), failed: true }];
+      return;
+    }
+    if (event.type === MOVED) {
+      if (event.text) this.before = [...this.before, { mine: false, text: say("The work goes on in a worktree: {why}", { why: event.text }) }];
       return;
     }
     if (event.type === COST) return this.count(event.session!, event.usd);

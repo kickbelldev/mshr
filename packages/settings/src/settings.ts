@@ -17,14 +17,16 @@ interface Item<T> {
   /** 맨 아래 층에서만 고른다. 위층에 적혀 있어도 보지 않는다. */
   everywhere?: true;
 }
+/** 어디에서 고칠까. auto: 에이전트가 일을 보고 정한다. true: 언제나 worktree에서. false: 언제나 내 폴더에서 바로. */
+export type Apart = "auto" | boolean;
 const flag = (initial: boolean): Item<boolean> => ({ initial, fits: (value) => typeof value === "boolean" });
 
 /** 설정을 더할 때는 여기에 한 줄을 더한다. 화면이 받는 모양은 앱의 src/features/settings/wire.rs에 있는 Settings다. */
 const ITEMS = {
   /** 화면의 언어. null이면 컴퓨터의 언어를 따른다. */
   language: { initial: null, fits: (value) => typeof value === "string", everywhere: true } as Item<string | null>,
-  /** 내 폴더는 그대로 두고 worktree에서 고친다. */
-  apart: flag(true),
+  /** 내 폴더를 바로 고칠지 worktree에서 고칠지. */
+  apart: { initial: "auto", fits: (value) => value === "auto" || typeof value === "boolean" } as Item<Apart>,
   /** 계획을 먼저 보고 시작한다. */
   review: flag(true),
   /** worktree에서 고친 것을 사용자가 확인한 뒤 반영한다. 끄면 잘 끝난 일은 바로 반영한다. */

@@ -1,1 +1,1 @@
-export { choose, chosenIn, dropChoices, hasChoices, settingsOf, type Settings } from "./settings.js";
+export { choose, chosenIn, dropChoices, hasChoices, settingsOf, type Apart, type Settings } from "./settings.js";

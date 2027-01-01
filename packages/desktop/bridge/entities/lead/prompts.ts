@@ -74,6 +74,23 @@ const parted = (repos: string[]) => `- You work in a separate copy (a Git worktr
 - Do not edit the user's own folder: ${repos.join(", ")}. If something Git ignores is missing in the copy (build output, data), make it again, or copy it from there.
 `;
 
+/** 사용자의 폴더에서 고칠지 worktree로 옮길지 리드가 정할 때. busy: 그 폴더에서 바로 고치고 있는 다른 작업. */
+export const choosing = ({ files, more, busy }: { files: string[]; more: number; busy: string[] }) => `## Where to work
+
+You are in the user's own folder. The user leaves it to you whether this work happens here or in a separate copy (a Git worktree).
+- Stay here if no file changes (a question, research, a review), or if the change is small and soon done. The user sees it at once and has nothing to put in place afterwards. Leave your changes uncommitted, keep the changes that were already there, and do not switch branches or push unless the user asks.
+- Use a worktree if the change is large or takes long, if it could leave the folder broken on the way, or if you would edit files that the user or other work is changing too. It starts from the folder as it is now, uncommitted changes included, and the user puts the result into their folder from the app.
+- Right now: ${files.length ? `the user has uncommitted changes in ${files.join(", ")}${more ? ` and ${more} more` : ""}` : "the user has no uncommitted changes"}. ${busy.length ? `Other work is running in this same folder: ${busy.map((title) => `"${title}"`).join(", ")}. If you will change any file, use a worktree.` : "No other work from the app is running in this folder."}
+- To use a worktree, run \`msh worktree "<why, in one short sentence in the user's language>"\` before any file changes and before any step starts, then end your turn. The app starts you again in it, and the plan you made stays. If the user looks over the plan first, run it before you end that turn, and tell them. To stay here, just go on.`;
+
+/** 리드의 부탁대로 worktree로 옮겼을 때. */
+export const moved = ({ folders, trees = [] }: Pick<Record_, "folders" | "trees">) => `## Where you work now
+
+As you asked, the app made a worktree, and you are in it: ${placesOf({ folders, trees })[0]}. Do the rest of this work there. Paths you saw before in the user's own folder have their counterpart here.
+${parted(trees.map((tree) => tree.repo))}`.trimEnd();
+/** 옮긴 뒤에 사용자가 따로 한 말이 없으면. */
+export const MOVE_ON = "Go on with this work from where you stopped.";
+
 /** 원래 폴더도 그새 같은 곳이 바뀌어 넣지 못했을 때. */
 export const clashing = (files: string[]) => `The user wants to put this work into their own folder, but they changed the same places there in the meantime. Those files in your copy now hold both versions between conflict markers:
 
