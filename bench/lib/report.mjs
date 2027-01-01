@@ -30,7 +30,7 @@ export function report(results, tasks, arms) {
     }
     const graphs = mine.filter((r) => r.arm === "mshr");
     if (graphs.length) {
-      out.push("", "### mshr로 맡긴 실행의 시간이 간 곳", "", row("일", "차례", "작업(에이전트)", "첫 일까지", "일한 시간", "함께 돈 수", "리드를 기다림", "실패 뒤 멈춤", "마무리", "가장 긴 사슬", "다시 한 일", "그중 까닭 없음"), row(...Array(12).fill("---")));
+      out.push("", "### mshr로 맡긴 실행의 시간이 간 곳", "", row("일", "차례", "작업(에이전트)", "첫 일까지", "일한 시간", "함께 돈 수", "리드를 기다림", "실패 뒤 멈춤", "마무리", "가장 긴 사슬", "다시 한 일", "그중 실패 없이"), row(...Array(12).fill("---")));
       for (const r of graphs.sort((a, b) => Object.keys(tasks).indexOf(a.task) - Object.keys(tasks).indexOf(b.task) || a.rep - b.rep)) {
         const g = r.graph;
         if (!g?.worked) { out.push(row(tasks[r.task].title, r.rep, g ? `${g.nodes}` : "그래프를 쓰지 않음", ...Array(9).fill("-"))); continue; }
