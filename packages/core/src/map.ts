@@ -77,6 +77,8 @@ export interface MapNode {
   /** 그 물음과 함께 알릴 것: 지난번에 물은 뒤 바뀐 파일, 지금 내용으로는 확인하지 못한 파일. */
   changed?: string[];
   unchecked?: string[];
+  /** 승인 노드: 바뀐 파일이 바뀔 때 돌던, 승인받은 작업들. */
+  during?: string[];
   /** 끝나기 전에 이 작업만 멈췄다. user: 사용자가 앱에서. command: msh stop <id>로. */
   stopped?: "user" | "command";
   /** 끝난 승인 노드: user면 사용자가 화면에서 직접 답했고, lead면 리드가 사용자의 답을 옮겨 적었다. */
@@ -290,7 +292,7 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
       ...(n.outputs ? { outputs: n.outputs } : {}),
       status,
       phase: phaseOf({ status, kind, ...(route ? { route } : {}) }),
-      ...(ask ? { ask: ask.ask, ...(ask.options ? { options: ask.options } : {}), ...(ask.recommend !== undefined ? { recommend: ask.recommend } : {}), ...(ask.changed ? { changed: ask.changed } : {}), ...(ask.unchecked ? { unchecked: ask.unchecked } : {}) } : {}),
+      ...(ask ? { ask: ask.ask, ...(ask.options ? { options: ask.options } : {}), ...(ask.recommend !== undefined ? { recommend: ask.recommend } : {}), ...(ask.changed ? { changed: ask.changed } : {}), ...(ask.unchecked ? { unchecked: ask.unchecked } : {}), ...(ask.during ? { during: ask.during.map((by) => graph.nodes[by]?.title ?? by) } : {}) } : {}),
       ...(ns?.stopped ? { stopped: ns.stoppedBy ?? "command" as const } : {}),
       ...(kind === "approval" && (status === "succeeded" || status === "failed") ? { answeredBy: ns?.answeredVia ? "user" as const : "lead" as const } : {}),
       origin: origin.get(id) ?? 0,

@@ -200,9 +200,11 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       }
       if (running.size >= concurrency) continue;
       // 승인한 뒤 바뀐 파일로는 시작하지 않는다: 그 승인부터 다시 평가해 새로 묻는다.
-      const lapsed = lapsedApprovals(store, state, id);
+      const { lapsed, unsettled } = lapsedApprovals(store, state, id);
+      // 함께 도는 작업이 바꾸는 중일 수 있으면 그 작업이 끝난 뒤에 정한다.
+      if (unsettled) continue;
       if (lapsed.length > 0) {
-        recordIfCurrent(store, state.rev, id, { type: "reset", ids: [...descendants(graph, lapsed)] });
+        recordIfCurrent(store, state.rev, id, { type: "reset", ids: [...descendants(graph, lapsed)], lapsed });
         progressed = true;
         break;
       }

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { approvalBasis, changedSinceAsked, changedSinceLastAsk, holds, keepApproved } from "./approval-files.js";
+import { approvalBasis, changedSinceAsked, holds, newsSinceLastAsk, keepApproved } from "./approval-files.js";
 import { Refusal } from "./assign.js";
 import { cacheLookup } from "./cache-reuse.js";
 import { mshCommand } from "./commands.js";
@@ -81,16 +81,16 @@ export function askOrReuse(store: Store, state: GraphState, id: string): Approva
     return { kind: "record", event: { type: "finish", id, status: "cached", key, ...valid.answer, rev: state.rev }, material, key, reused: true, keep: () => {} };
   }
   if (valid) {
-    const { id: open, changed, unchecked } = valid;
-    return { kind: "record", event: { type: "ready", id, key, ask: open, rev: state.rev, ...(changed ? { changed } : {}), ...(unchecked ? { unchecked } : {}) }, material, key, reused: false, keep: () => {} };
+    const { id: open, key: _key, answer: _answer, ...news } = valid;
+    return { kind: "record", event: { type: "ready", id, key, ask: open, rev: state.rev, ...news }, material, key, reused: false, keep: () => {} };
   }
   const { ids, unchecked } = recheckFirst(store, state, id);
   if (ids.length > 0) return { kind: "recheck", event: { type: "reset", ids, before: id } };
-  const changed = changedSinceLastAsk(store, state, id, files);
+  const { changed, during, continues } = newsSinceLastAsk(store, state, id, files);
   const fresh = randomUUID();
   return {
     kind: "record", material, key, reused: false,
-    event: { type: "ready", id, key, ask: fresh, rev: state.rev, ...(changed.length ? { changed: changed.slice(0, NAMED) } : {}), ...(unchecked.length ? { unchecked: unchecked.slice(0, NAMED) } : {}) },
+    event: { type: "ready", id, key, ask: fresh, rev: state.rev, ...(changed.length ? { changed: changed.slice(0, NAMED) } : {}), ...(unchecked.length ? { unchecked: unchecked.slice(0, NAMED) } : {}), ...(during ? { during } : {}), ...(continues ? { continues } : {}) },
     keep: () => keepApproved(store, state, id, fresh, files),
   };
 }
@@ -122,6 +122,7 @@ export function pendingApprovals(state: GraphState, graph?: string): PendingAppr
       approve: mshCommand(`approve ${id} --ask ${ask.id}${options.length ? ' --option "..."' : ""} --answer "..."`, graph),
       ...(ask.changed ? { changed: ask.changed } : {}),
       ...(ask.unchecked ? { unchecked: ask.unchecked } : {}),
+      ...(ask.during ? { during: ask.during } : {}),
       reject: mshCommand(`reject ${id} --ask ${ask.id} --reason "..."`, graph),
     }];
   });
@@ -208,7 +209,9 @@ export function answerApproval(store: Store, id: string, opts: { ask: string; ap
     const text = [choice?.text, opts.text].filter(Boolean).join("\n\n");
     writeFileSync(store.logPath(id), text);
     // 물음마다 출력이 다르다: 같은 말로 다시 승인해도 아래 노드는 새로 승인받은 것에 대해 다시 돈다.
-    const outputHash = sha256(JSON.stringify([opts.ask, opts.approved, opts.text, ...(choice ? [choice.value] : [])]));
+    // 이어 가는 물음에 같은 안으로 승인하면 앞의 답 그대로다: 이미 끝낸 명령은 되풀이하지 않는다.
+    const continues = state.asks.get(id)!.continues;
+    const outputHash = opts.approved && continues && continues.result === choice?.value ? continues.outputHash : sha256(JSON.stringify([opts.ask, opts.approved, opts.text, ...(choice ? [choice.value] : [])]));
     store.append({ type: "finish", id, status: opts.approved ? "succeeded" : "failed", key, outputHash, summary: limitSummary(text), ask: opts.ask, ...(choice ? { result: choice.value } : {}), ...(opts.via ? { via: opts.via } : {}) });
     const targets = opts.approved || node.fixes === undefined ? [] : [node.fixes].flat();
     if (targets.length) {

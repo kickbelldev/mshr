@@ -365,7 +365,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     const logPath = store.logPath(id);
     writeFileSync(logPath, output || original);
     const withResult = opts.result !== undefined ? { result: opts.result } : {};
-    settleApproved(store, state, id);
+    settleApproved(store, state, id, files);
     // 캐시는 내용 주소라 finish 전에 써도 무해하다.
     if (ns.key && reviewKeyMatches(store, state, id, ns.key, !!ns0.claimWorkspace)) {
       store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(outputs ? { outputs, files: made } : {}) }, logPath);
