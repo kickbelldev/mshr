@@ -453,6 +453,10 @@
           ],
           "description": "Model for an agent node: `fast`, `default`, `deep` or a model name."
         },
+        "web": {
+          "type": "boolean",
+          "description": "Let this agent node look things up on the web when `claude` or `codex` runs it. Your own runner gets `$MSHR_WEB`."
+        },
         "skills": {
           "type": "array",
           "items": {
@@ -513,6 +517,7 @@
               "role": false,
               "review": false,
               "model": false,
+              "web": false,
               "skills": false
             }
           }
@@ -540,6 +545,7 @@
               "planner": false,
               "runner": false,
               "model": false,
+              "web": false,
               "skills": false,
               "team": false,
               "role": false,

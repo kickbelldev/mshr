@@ -31,7 +31,16 @@ export const PRESET_RUNNERS: Record<string, RunnerSpec> = {
  */
 const CLAUDE_WITH_SKILLS = PRESET_RUNNERS.claude!.command.replace(TALK_RULES, `${TALK_RULES},Read(/$MSHR_SKILLS_DIR/**)`);
 
-/** 웹에서 찾아보게 하는 자리. MSHR_WEB은 데스크톱 앱에서 사용자가 허락한 일에만 있다. */
+/** 데스크톱 앱에서 사용자가 웹을 허락하지 않은 일인가. 앱은 허락하면 MSHR_WEB=1을, 아니면 빈 값을 물려준다. 터미널에서는 없다. */
+export const webRefused = () => process.env.MSHR_WEB === "";
+
+/**
+ * 러너가 받는 MSHR_WEB: 이 노드가 웹에서 찾아봐도 되면 1, 아니면 빈 값.
+ * 노드의 web이 정하고, 적지 않았으면 앱에서 사용자가 고른 대로 한다. 사용자가 허락하지 않은 일은 그래프가 열지 못한다.
+ */
+export const webEnv = (node: Pick<NodeSpec, "web">) => ({ MSHR_WEB: !webRefused() && (node.web ?? !!process.env.MSHR_WEB) ? "1" : "" });
+
+/** 웹에서 찾아보게 하는 자리 (webEnv의 MSHR_WEB). */
 const withWeb = (command: string) => command.replace(/--allowedTools "([^"]*)"/, '--allowedTools "$1${MSHR_WEB:+,WebSearch,WebFetch}"');
 
 /** 실제로 부를 명령. steps: 결과만이 아니라 한 일을 하나씩 찍는다 (agent-output.ts의 splitSteps가 나눠 적는다). */

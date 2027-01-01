@@ -16918,6 +16918,8 @@ var PRESET_RUNNERS = {
   }
 };
 var CLAUDE_WITH_SKILLS = PRESET_RUNNERS.claude.command.replace(TALK_RULES, `${TALK_RULES},Read(/$MSHR_SKILLS_DIR/**)`);
+var webRefused = () => process.env.MSHR_WEB === "";
+var webEnv = (node2) => ({ MSHR_WEB: !webRefused() && (node2.web ?? !!process.env.MSHR_WEB) ? "1" : "" });
 var withWeb = (command) => command.replace(/--allowedTools "([^"]*)"/, '--allowedTools "$1${MSHR_WEB:+,WebSearch,WebFetch}"');
 function launchOf({ command }, away, shared = false) {
   if (command === PRESET_RUNNERS.claude.command || command === CLAUDE_WITH_SKILLS) {
@@ -17112,6 +17114,7 @@ var nodeFields = {
   planner: { ...flag, description: 'The result is a change to the graph, `{ "ops": [...] }`, that msh applies when the node finishes.' },
   runner: { ...runnerName2, description: "Who handles an agent node: `claude`, `codex` or a name from `runners` starts a headless agent, `host` hands it to the host agent." },
   model: { ...suggest(MODEL_TIERS), description: "Model for an agent node: `fast`, `default`, `deep` or a model name." },
+  web: { ...flag, description: "Let this agent node look things up on the web when `claude` or `codex` runs it. Your own runner gets `$MSHR_WEB`." },
   skills: { type: "array", items: { type: "string", pattern: SKILL_REF.source }, uniqueItems: true, description: "Skills to give this agent node, by the names `msh skills` lists." },
   team: { ...said, description: "The team responsible for this node, from `teams`." },
   role: { ...text, description: "The role this agent node needs, such as `frontend`." },
@@ -17119,7 +17122,7 @@ var nodeFields = {
 };
 var isNodeField = (key) => Object.hasOwn(nodeFields, key) || ENGINE_FIELDS.includes(key);
 var APPROVAL_FIELDS = /* @__PURE__ */ new Set(["approve", "title", "needs", "inputs", "when", "fixes", "each", "vars"]);
-var NOT_FOR_RUN = ["agent", "approve", "runner", "team", "role", "review", "model", "skills"];
+var NOT_FOR_RUN = ["agent", "approve", "runner", "team", "role", "review", "model", "web", "skills"];
 var forbid = (fields) => ({ properties: Object.fromEntries(fields.map((field) => [field, false])) });
 var node = {
   type: "object",
@@ -17700,6 +17703,10 @@ function validateGraph(graph) {
       errors.push({ node: id, message: "`model` must be fast, default, deep or a model name" });
     } else if (node2.model !== void 0 && node2.agent === void 0)
       errors.push({ node: id, message: "`model` only applies to agent nodes" });
+    if (node2.web !== void 0 && typeof node2.web !== "boolean")
+      errors.push({ node: id, message: "`web` must be true or false" });
+    else if (node2.web !== void 0 && node2.agent === void 0)
+      errors.push({ node: id, message: "`web` only applies to agent nodes" });
     if (node2.skills !== void 0) {
       if (!Array.isArray(node2.skills) || !node2.skills.every((s) => typeof s === "string" && SKILL_REF.test(s)))
         errors.push({ node: id, message: "`skills` must be a list of skill names (see msh skills list)" });
@@ -18065,6 +18072,9 @@ function planWarnings(graph) {
     if (loose.length > 0)
       out.push({ node: id, message: `the \`result\` schema has fields but no \`required\` (${loose.join(", ")}), so a result without them is accepted. Add \`required\` with the fields later nodes rely on` });
   }
+  for (const [id, node2] of Object.entries(nodes))
+    if (node2.web && webRefused())
+      out.push({ node: id, message: "`web: true` has no effect: the user did not allow looking things up on the web for this work" });
   for (const [id, node2] of Object.entries(nodes)) {
     if (node2.run === void 0 || node2.inputs === void 0)
       continue;
@@ -19124,6 +19134,8 @@ function keyMaterial(root, node2, depOutputs2, runner = null, id, review, graph)
     // 모델을 바꾸면 다른 노드다 (지정하지 않았으면 키를 예전과 같게 둔다).
     ...node2.model ? { model: node2.model } : {},
     ...node2.model && modelEnv ? { modelEnv } : {},
+    // 웹을 켜고 끄면 다른 노드다. 앱에서 사용자가 고른 것(MSHR_WEB)은 넣지 않는다.
+    ...node2.web !== void 0 ? { web: node2.web } : {},
     ...node2.skills?.length ? { skills: skillRefs({ root, graph }, node2) } : {}
   };
 }
@@ -21284,6 +21296,8 @@ function diffMaterial(before, after) {
     out.push(`model changed (${before.model ?? "default"} -> ${after.model ?? "default"})`);
   if (JSON.stringify(before.modelEnv) !== JSON.stringify(after.modelEnv))
     out.push("runner model settings changed");
+  if ((before.web ?? null) !== (after.web ?? null))
+    out.push("web access changed");
   const bs = new Map(before.skills);
   const as = new Map(after.skills);
   const skills = [.../* @__PURE__ */ new Set([...bs.keys(), ...as.keys()])].filter((name) => bs.get(name) !== as.get(name));
@@ -23972,6 +23986,7 @@ ${r.message}`;
             ...shared ? { MSHR_SHARED_DIR: shared.dir } : {},
             MSHR_NODE: id,
             ...runner.modelEnv,
+            ...webEnv(node2),
             ...dataEnv(store, state, id)
           },
           agent: true,
@@ -25725,6 +25740,7 @@ var CLI_OPTIONS = {
   provider: { type: "string" },
   subagent: { type: "string" },
   model: { type: "string" },
+  web: { type: "boolean" },
   skills: { type: "string", multiple: true },
   keep: { type: "string" },
   to: { type: "string" },
@@ -31693,6 +31709,8 @@ function editOps(command, rest, values) {
       node2.runner = values.runner;
     if (values.model !== void 0)
       node2.model = values.model;
+    if (values.web !== void 0)
+      node2.web = values.web;
     if (values.skills !== void 0)
       node2.skills = values.skills.flatMap((v) => list(v));
     if (values.team !== void 0)
@@ -31831,7 +31849,8 @@ Plan
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" | --approve "question" [--needs a,b] [--inputs glob]... [--outputs glob]...
-               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--skills a,b] [--team t] [--role r] [--review role]
+               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--web] [--skills a,b]
+               [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--env-inputs NAME]... [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes (a running one is stopped)
