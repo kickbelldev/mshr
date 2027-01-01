@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { claimNext, completeAgent } from "./agent.js";
 import { answerApproval, pendingApprovals } from "./approval.js";
 import { runWorker } from "./engine.js";
 import { explainNode } from "./explain.js";
-import { validateGraph } from "./graph.js";
+import { preparePlan, validateGraph } from "./graph.js";
 import { buildMapData } from "./map.js";
 import { patchGraph } from "./patch.js";
 import { resumeGraph } from "./resume.js";
@@ -348,6 +348,74 @@ describe("approval nodes", () => {
     claimNext(store, { only: "side" });
     expect(next()).toBe("approval");
     expect(next()).not.toBe("agent");
+  });
+
+  describe("with options to pick from", () => {
+    const pick = {
+      draft: { run: "echo drafts", inputs: [] },
+      look: { approve: "Which layout?", needs: ["draft"], options: { side: "Sidebar on the left", tabs: "Tabs on top" }, recommend: "side" },
+      side: { run: "echo side", needs: ["look"], when: { from: "look", equals: "side" } },
+      tabs: { run: "cat $MSHR_UPSTREAM", needs: ["look"], when: { from: "look", equals: "tabs" } },
+    } satisfies Record<string, NodeSpec>;
+    const choose = (choice?: string, text = "") => answerApproval(store, "look", { ask: asked().ask, approved: true, text, choice });
+
+    it("runs only the branch of the choice, and hands it on with the comment", async () => {
+      plan(pick);
+      await run();
+      expect(asked()).toMatchObject({ options: [{ value: "side", text: "Sidebar on the left" }, { value: "tabs", text: "Tabs on top" }], recommend: "side", approve: expect.stringContaining('--option "..."') });
+      choose("tabs", "but smaller");
+      await run();
+      expect(statuses()).toEqual({ draft: "succeeded", look: "succeeded", side: "skipped", tabs: "succeeded" });
+      expect(JSON.parse(readFileSync(store.logPath("tabs"), "utf8")).look).toMatchObject({ result: "tabs", summary: "Tabs on top\n\nbut smaller" });
+      // 승인을 다시 쓸 때도 고른 값이 남는다.
+      store.append({ type: "reset" });
+      await run();
+      expect(statuses()).toMatchObject({ look: "cached", side: "skipped", tabs: "succeeded" });
+      expect(buildMapData(store.events())!.nodes.find((n) => n.id === "look")).toMatchObject({ result: "tabs" });
+    });
+
+    it("records nothing without a choice, with an unknown one, or with one where there is nothing to pick", async () => {
+      plan(pick);
+      await run();
+      expect(() => choose(undefined, "yes")).toThrow('look needs a choice: "side", "tabs"');
+      expect(() => choose("Tabs on top")).toThrow(/not one of the options/);
+      expect(statuses().look).toBe("ready");
+      plan({ look: { approve: "Go?" } });
+      await run();
+      expect(() => choose("side")).toThrow(/no options/);
+    });
+
+    it("lets the user reject every option", async () => {
+      plan(pick);
+      await run();
+      answerApproval(store, "look", { ask: asked().ask, approved: false, text: "neither" });
+      expect(statuses()).toMatchObject({ look: "failed", side: "blocked", tabs: "blocked" });
+      expect(state().nodes.get("look")!.result).toBeUndefined();
+    });
+
+    it("asks again when the options change", async () => {
+      plan(pick);
+      await run();
+      const { ask } = asked();
+      patchGraph(store, [{ op: "replace", id: "look", node: { ...pick.look, options: { ...pick.look.options, none: "No menu" } } }]);
+      await run();
+      expect(asked().ask).not.toBe(ask);
+    });
+
+    it("refuses a graph whose options are wrong, or whose readers look for something else", () => {
+      const errors = (look: object, when: object = { from: "look", equals: "a" }) =>
+        preparePlan({ version: 1, nodes: { look: { approve: "Which?", ...look }, next: { run: "true", needs: ["look"], when } } } as GraphSpec).errors.map((e) => e.message).join();
+      expect(errors({ options: ["a", "b"], recommend: "b" })).toBe("");
+      expect(errors({ options: ["{x}", "b"], recommend: "{x}", vars: { x: "a" } })).toBe("");
+      expect(errors({ options: ["a"] })).toContain("2 to 6");
+      expect(errors({ options: ["a", "a"] })).toContain("twice");
+      expect(errors({ options: ["a", 2] })).toContain("quotes");
+      expect(errors({ options: ["a", "b"], recommend: "c" })).toContain('one of "a", "b"');
+      expect(errors({ recommend: "a" })).toContain("needs `options`");
+      expect(errors({})).toContain("must declare");
+      expect(errors({ options: ["a", "b"] }, { from: "look", equals: "c" })).toContain('can never be "c"');
+      expect(errors({ options: ["a", "b"] }, { from: "look", path: "x" })).toContain("does not declare x");
+    });
   });
 
   it("rejects fields that would bypass or not apply to an approval", () => {

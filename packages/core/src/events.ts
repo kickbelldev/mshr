@@ -87,7 +87,7 @@ export type Event =
       summary: string;
       /** 헤드리스 러너가 알려 준 비용(USD). */
       costUsd?: number;
-      /** 노드가 남긴 구조화된 결과 (JSON). */
+      /** 노드가 남긴 구조화된 결과 (JSON). 승인 노드면 사용자가 고른 안의 값 (options.ts). */
       result?: unknown;
       /** agent 노드: 이 결과를 낸 배정의 token. */
       claim?: string;

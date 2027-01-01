@@ -64,6 +64,7 @@ export interface Ask {
   /** 이 물음에만 붙는 이름. 물음이 바뀌면 달라진다. */
   key: string; kind: "answer" | "approval"; id?: string; who: Party;
   question: Block[]; context: Block[];
+  /** pick: 고르면 질문에는 답장 칸에 들어갈 글, 승인 물음에는 choice로 보낼 값. */
   options: { text: string; pick: string; recommended: boolean }[];
   basis: { row: Row; summary?: string }[];
 }
@@ -363,7 +364,8 @@ function asksOf(data: MapData, byId: Map<string, Task>, row: (n: Task) => Row): 
     };
   });
   const waiting = data.nodes.filter((n) => n.ask && phaseIn(n) === "user").map((n): Ask => ({
-    key: n.ask!, kind: "approval", id: n.id, who: { name: n.title ?? say("Approval"), id: n.id, mark: markOf(n, undefined) }, question: blocksOf(n.text), context: [], options: [], basis: basis(n),
+    key: n.ask!, kind: "approval", id: n.id, who: { name: n.title ?? say("Approval"), id: n.id, mark: markOf(n, undefined) }, question: blocksOf(n.text), context: [],
+    options: (n.options ?? []).map(({ value, text }) => ({ text: oneLine(text), pick: value, recommended: value === n.recommend })), basis: basis(n),
   }));
   return [...asked, ...waiting];
 }

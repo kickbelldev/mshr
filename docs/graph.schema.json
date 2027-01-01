@@ -241,6 +241,40 @@
           "pattern": "\\S",
           "description": "What to ask the user. Later nodes wait until the user approves."
         },
+        "options": {
+          "if": {
+            "type": "object"
+          },
+          "then": {
+            "propertyNames": {
+              "pattern": "\\S"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "\\S",
+              "maxLength": 300
+            },
+            "minProperties": 2,
+            "maxProperties": 6
+          },
+          "else": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S",
+              "maxLength": 300
+            },
+            "minItems": 2,
+            "maxItems": 6,
+            "uniqueItems": true
+          },
+          "description": "Choices for an approval node: a list, or a map of value → what the user sees. The user has to pick one to approve, and its value becomes the node's result, which `when` can read."
+        },
+        "recommend": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "The value of the one of `options` you suggest."
+        },
         "title": {
           "type": "string",
           "description": "A short name shown in the map in place of the id."
@@ -370,7 +404,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Replaces `{name}` in instructions, commands, `inputs`, `needs` and `fixes`."
+          "description": "Replaces `{name}` in instructions, commands, `options`, `inputs`, `needs` and `fixes`."
         },
         "result": {
           "if": {
@@ -390,7 +424,7 @@
             "from": {
               "type": "string",
               "pattern": "\\S",
-              "description": "The node whose result to look at. It must be in `needs` and declare `result`."
+              "description": "The node whose result to look at. It must be in `needs` and declare `result` or `options`."
             },
             "path": {
               "type": "string",
@@ -508,6 +542,8 @@
             "properties": {
               "agent": false,
               "approve": false,
+              "options": false,
+              "recommend": false,
               "runner": false,
               "team": false,
               "role": false,
@@ -515,6 +551,31 @@
               "model": false,
               "skills": false
             }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "agent"
+            ]
+          },
+          "then": {
+            "properties": {
+              "options": false,
+              "recommend": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "recommend"
+            ]
+          },
+          "then": {
+            "required": [
+              "options"
+            ]
           }
         },
         {

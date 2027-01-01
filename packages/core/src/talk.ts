@@ -2,6 +2,7 @@ import { Refusal, transition } from "./assign.js";
 import { mshCommand } from "./commands.js";
 import type { QuestionDetail, ReplyVia } from "./events.js";
 import { detailOf, isWorker, type Message } from "./message-log.js";
+import { OPTION_LIMIT, OPTIONS_MAX } from "./options.js";
 import { deriveState, type GraphState } from "./state.js";
 import { activeToken, isTerminal } from "./node-state.js";
 import type { Store } from "./store.js";
@@ -19,8 +20,6 @@ export const ALL = "all";
 
 /** 이보다 길면 파일로 넘기게 한다 (잘라서 전하면 뜻이 바뀐다). */
 const TEXT_LIMIT = 8000;
-const OPTIONS_MAX = 6;
-const OPTION_LIMIT = 300;
 
 export interface Sender {
   id: string;

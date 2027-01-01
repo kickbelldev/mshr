@@ -116,6 +116,7 @@ export function renderLeadMessage(m: LeadMessage): string[] {
 
 /** 사용자가 지도 화면에서 직접 한 답. 리드는 사용자에게 다시 묻지 않는다. */
 export function renderUserReply(r: UserReplyNews): string {
+  if (r.choice !== undefined) return `the user approved ${r.node} on the run map and picked ${JSON.stringify(r.choice)}: ${r.text}`;
   if (r.kind !== "answer") return `the user ${r.kind === "approve" ? "approved" : "rejected"} ${r.node} on the run map: ${r.text}`;
   return `the user answered ${r.node}'s question ${r.message} on the run map: ${r.text}\n  ${r.node} reads it with msh inbox. ${LATE_ANSWER}`;
 }
@@ -173,7 +174,8 @@ export function renderInbox(store: Store, box: Inbox, claim: string, waited = fa
 export function renderApproval(a: PendingApproval): string[] {
   return [
     `waiting for the user (${a.id}): ${a.question}`,
-    `  ask the user, then record what they answered. approved: ${a.approve}`,
+    ...(a.options ?? []).map((o) => `  option ${JSON.stringify(o.value)}${o.value === a.recommend ? " (recommended)" : ""}${o.text === o.value ? "" : `: ${o.text}`}`),
+    `  ask the user${a.options ? " to pick one" : ""}, then record what they answered. approved: ${a.approve}`,
     `  not approved: ${a.reject}`,
   ];
 }

@@ -7,10 +7,12 @@ import type { Event, ReplyVia } from "./events.js";
 import { ancestors, descendants, nodeKind } from "./graph.js";
 import { inputPaths, keyMaterial, sha256, sha256File, type KeyMaterial } from "./hash.js";
 import { changedInputs, readKeyRecord } from "./key-record.js";
+import { optionsOf, type ApprovalOption } from "./options.js";
 import { patchGraph } from "./patch.js";
 import { depOutputs, deriveState, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import { limitSummary } from "./summary-limit.js";
+import type { NodeSpec } from "./types.js";
 
 /**
  * 사용자 승인 노드(approve)의 물음과 답.
@@ -71,6 +73,9 @@ export interface PendingApproval {
   id: string;
   question: string;
   ask: string;
+  /** 사용자가 고를 안과, 추천하는 것의 값. */
+  options?: ApprovalOption[];
+  recommend?: string;
   /** 사용자가 승인했을 때, 거절했을 때 리드가 기록하는 명령. */
   approve: string;
   reject: string;
@@ -80,14 +85,27 @@ export interface PendingApproval {
 export function pendingApprovals(state: GraphState, graph?: string): PendingApproval[] {
   return [...state.nodes].flatMap(([id, ns]) => {
     const ask = state.asks.get(id);
-    const question = state.graph?.nodes[id]?.approve;
+    const node = state.graph?.nodes[id];
+    const question = node?.approve;
     if (ns.status !== "ready" || !ask || question === undefined) return [];
+    const options = optionsOf(node!);
     return [{
       id, question, ask: ask.id,
-      approve: mshCommand(`approve ${id} --ask ${ask.id} --answer "..."`, graph),
+      ...(options.length ? { options } : {}),
+      ...(node!.recommend !== undefined ? { recommend: node!.recommend } : {}),
+      approve: mshCommand(`approve ${id} --ask ${ask.id}${options.length ? ' --option "..."' : ""} --answer "..."`, graph),
       reject: mshCommand(`reject ${id} --ask ${ask.id} --reason "..."`, graph),
     }];
   });
+}
+
+/** 승인하며 고른 안. 고를 것이 없는 물음이면 없다. */
+function pickOf(node: NodeSpec, id: string, choice: string | undefined): ApprovalOption | undefined {
+  const options = optionsOf(node);
+  const picked = options.find((option) => option.value === choice);
+  if (picked || (!options.length && choice === undefined)) return picked;
+  if (!options.length) throw new Error(`${id} has no options to choose from`);
+  throw new Error(`${choice === undefined ? `${id} needs a choice` : `${JSON.stringify(choice)} is not one of the options of ${id}`}: ${options.map((option) => JSON.stringify(option.value)).join(", ")}`);
 }
 
 /**
@@ -113,10 +131,11 @@ export interface ApprovalAnswer {
 /**
  * 사용자의 답을 기록한다. 답하는 사이 근거가 바뀌었으면(이 노드와 위쪽이 선언한 파일) 승인을 기록하지 않고,
  * 그 파일을 읽는 위쪽 명령부터 다시 평가한 뒤 다시 묻는다: reasked.
+ * 고를 안이 있는 물음은 하나를 골라야 승인되고(choice), 고른 값은 result로, 그 글은 요약 맨 앞에 남는다.
  * 거절은 근거가 바뀌었어도 받는다. 아래로 나아가는 것이 없고, 사용자가 적은 이유를 잃지 않아야 한다.
  * 거절은 실패로 남아 아래를 막는다. fixes가 있으면 거절 이유를 노트로 붙여 그 노드를 다시 돌린다.
  */
-export function answerApproval(store: Store, id: string, opts: { ask: string; approved: boolean; text: string; via?: ReplyVia }): ApprovalAnswer {
+export function answerApproval(store: Store, id: string, opts: { ask: string; approved: boolean; text: string; choice?: string; via?: ReplyVia }): ApprovalAnswer {
   return store.withLock(() => {
     const state = deriveState(store.events());
     const node = state.graph?.nodes[id];
@@ -126,6 +145,7 @@ export function answerApproval(store: Store, id: string, opts: { ask: string; ap
       const now = ns.status === "ready" ? "it was asked again because something before it ran again" : `it is now ${ns.status}`;
       throw new Refusal("old-ask", `that question for ${id} is no longer open (${now}). Nothing was recorded; check ${mshCommand("status")} and ask the user again if it is open.`);
     }
+    const choice = opts.approved ? pickOf(node, id, opts.choice) : undefined;
     const key = ns.key!;
     if (opts.approved) {
       const now = approvalBasis(store.root, state, id);
@@ -138,10 +158,11 @@ export function answerApproval(store: Store, id: string, opts: { ask: string; ap
         return { reasked: true, changed: asked ? changedInputs(asked, now.material) : [], rechecks, sentBack: [] };
       }
     }
-    writeFileSync(store.logPath(id), opts.text);
+    const text = [choice?.text, opts.text].filter(Boolean).join("\n\n");
+    writeFileSync(store.logPath(id), text);
     // 물음마다 출력이 다르다: 같은 말로 다시 승인해도 아래 노드는 새로 승인받은 것에 대해 다시 돈다.
-    const outputHash = sha256(JSON.stringify([opts.ask, opts.approved, opts.text]));
-    store.append({ type: "finish", id, status: opts.approved ? "succeeded" : "failed", key, outputHash, summary: limitSummary(opts.text), ask: opts.ask, ...(opts.via ? { via: opts.via } : {}) });
+    const outputHash = sha256(JSON.stringify([opts.ask, opts.approved, opts.text, ...(choice ? [choice.value] : [])]));
+    store.append({ type: "finish", id, status: opts.approved ? "succeeded" : "failed", key, outputHash, summary: limitSummary(text), ask: opts.ask, ...(choice ? { result: choice.value } : {}), ...(opts.via ? { via: opts.via } : {}) });
     const targets = opts.approved || node.fixes === undefined ? [] : [node.fixes].flat();
     if (targets.length) {
       const note = `The user did not approve this (${id}: ${node.approve}). Their answer:\n${opts.text}`;

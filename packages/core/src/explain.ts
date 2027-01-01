@@ -33,6 +33,7 @@ export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] 
   if (before.runEnv !== after.runEnv) out.push("the command environment changed");
   if (before.run !== after.run) out.push("the command changed");
   if (before.approve !== after.approve) out.push("the question changed");
+  if (JSON.stringify(before.options) !== JSON.stringify(after.options)) out.push("the choices changed");
   if (before.agent !== after.agent) out.push("the instruction changed");
   if (before.result !== after.result || before.planner !== after.planner) out.push("the required JSON result changed");
   if (before.cwd !== after.cwd) out.push("cwd changed");

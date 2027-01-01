@@ -55,6 +55,8 @@ export interface KeyMaterial {
   reviewTarget?: string | null;
   agent: string | null;
   approve?: string;
+  /** 사용자가 고를 안. */
+  options?: NodeSpec["options"];
   cwd: string | null;
   runner: string | null;
   env: [string, string][] | null;
@@ -137,6 +139,7 @@ export function keyMaterial(
     ...(node.reviewOf !== undefined ? { reviewTarget: reviewIdentity(root, node.reviewOf, review) } : {}),
     agent: node.agent ?? null,
     ...(node.approve !== undefined ? { approve: node.approve } : {}),
+    ...(node.options !== undefined ? { options: node.options } : {}),
     cwd: node.cwd ?? null,
     runner: command,
     env: node.env ? Object.entries(node.env).sort() : null,

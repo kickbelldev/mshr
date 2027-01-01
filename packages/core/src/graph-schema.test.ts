@@ -19,7 +19,7 @@ const refuses = (graph: unknown) => preparePlan(structuredClone(graph) as GraphS
 /** 어떤 필드에든 넣어 보는 값들. */
 const VALUES: Record<string, unknown> = {
   text: "x", empty: "", blank: "  ", number: 3, zero: 0, negative: -1, fraction: 1.5, yes: true, no: false, nothing: null,
-  list: [], texts: ["a"], twice: ["a", "a"], numbers: [3], maps: [{ t: "b" }], emptyMaps: [{}], map: {}, textMap: { a: "b" }, numberMap: { a: 1 }, from: { from: "a" }, fromNumber: { from: 1 },
+  list: [], texts: ["a"], two: ["a", "x"], twice: ["a", "a"], numbers: [3], maps: [{ t: "b" }], emptyMaps: [{}], map: {}, textMap: { a: "b" }, twoMap: { a: "b", x: "b" }, blankKey: { " ": "b", x: "b" }, numberMap: { a: 1 }, from: { from: "a" }, fromNumber: { from: 1 },
 };
 
 /** VALUES의 x와 a가 노드, 팀, 러너를 가리키는 그래프. 이름이 정말 있는지는 msh plan만 알므로 여기서 갈리지 않게 한다. */
@@ -29,12 +29,16 @@ const withGraph = (fields: object) => ({ version: 1, runners: { x: "run" }, node
 
 /** 자리마다 VALUES를 하나씩 넣은 그래프. */
 const PLACES: Record<string, (value: unknown) => unknown> = {
-  ...Object.fromEntries(["title", "run", "needs", "inputs", "outputs", "cwd", "env", "envInputs", "timeout", "fingerprint", "report", "retries", "fixes", "optional", "vars", "result", "when", "planner", "runner", "model", "skills", "team", "role", "review", "typo"]
+  ...Object.fromEntries(["title", "run", "needs", "inputs", "outputs", "cwd", "env", "envInputs", "timeout", "fingerprint", "report", "retries", "fixes", "optional", "vars", "result", "when", "planner", "runner", "model", "skills", "team", "role", "review", "options", "recommend", "typo"]
     .map((field) => [`run node: ${field}`, (value: unknown) => withNode({ run: "true", [field]: value })])),
-  ...Object.fromEntries(["agent", "outputs", "timeout", "retries", "optional", "result", "planner", "runner", "model", "skills", "team", "role", "review"]
+  ...Object.fromEntries(["agent", "outputs", "timeout", "retries", "optional", "result", "planner", "runner", "model", "skills", "team", "role", "review", "options", "recommend"]
     .map((field) => [`agent node: ${field}`, (value: unknown) => withNode({ agent: "do", [field]: value })])),
-  ...Object.fromEntries(["approve", "title", "needs", "inputs", "fixes", "optional", "run", "agent", "result", "retries", "cwd", "env", "vars", "planner", "timeout"]
+  ...Object.fromEntries(["approve", "options", "title", "needs", "inputs", "fixes", "optional", "run", "agent", "result", "retries", "cwd", "env", "vars", "planner", "timeout"]
     .map((field) => [`approval node: ${field}`, (value: unknown) => withNode({ approve: "ok?", [field]: value })])),
+  "approval node: recommend": (value) => withNode({ approve: "ok?", options: ["x", "y"], recommend: value }),
+  "approval node: recommend alone": (value) => withNode({ approve: "ok?", recommend: value }),
+  "approval node: an option": (value) => withNode({ approve: "ok?", options: ["y", value] }),
+  "approval node: an option in a map": (value) => withNode({ approve: "ok?", options: { y: "b", z: value } }),
   "node": (value) => ({ version: 1, nodes: { n: value } }),
   "each": (value) => withNode({ run: "true", each: value }, "n-{t}"),
   "each.path": (value) => withNode({ run: "true", each: { from: "a", path: value } }, "n-{t}"),
@@ -75,6 +79,11 @@ describe("graph file schema", () => {
     for (const graph of [withNode(vars), withNode({ ...vars, each: [{ t: "one" }] }, "n-{t}"), withNode({ ...vars, each: { from: "a" } }, "n-{t}")]) {
       expect([draws(graph), refuses(graph)]).toEqual([false, false]);
     }
+  });
+
+  it.each([["a"], [..."abcdef"], [..."abcdefg"], ["a", "x".repeat(300)], ["a", "x".repeat(301)], { a: "b" }, { a: "x".repeat(301), b: "c" }, Object.fromEntries([..."abcdefg"].map((name) => [name, name]))])("limits the options of an approval like msh plan: %j", (options) => {
+    const graph = withNode({ approve: "ok?", options });
+    expect(draws(graph)).toBe(refuses(graph));
   });
 
   it("knows the same keywords in a result schema as msh plan", () => {

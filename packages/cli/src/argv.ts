@@ -1,5 +1,6 @@
 import { NEXT_WAIT_MS } from "@mshr/core";
 import { parseArgs } from "node:util";
+import { UsageError } from "./input.js";
 
 /** 서브에이전트가 답을 한 번에 기다리는 시간. 클라이언트 셸 도구의 기본 제한(보통 2분)보다 짧게 둔다. */
 export const TALK_WAIT_SECONDS = 90;
@@ -85,6 +86,14 @@ export const CLI_OPTIONS = {
 } as const;
 
 export const parseCli = (argv: string[]) => parseArgs({ args: argv, allowPositionals: true, options: CLI_OPTIONS });
+
+/** --recommend가 가리키는 --option의 위치. 1부터 센 번호를 0부터로 바꾼다. */
+export function recommendedIndex({ option, recommend }: Pick<ReturnType<typeof parseCli>["values"], "option" | "recommend">): number | undefined {
+  if (recommend === undefined) return undefined;
+  const n = Number(recommend);
+  if (!(Number.isInteger(n) && n >= 1 && n <= (option?.length ?? 0))) throw new UsageError("--recommend takes the number of one of the --option values (1 is the first)");
+  return n - 1;
+}
 
 /** 전역 옵션(-g 이름 등)을 건너뛴 첫 위치 인자: 명령 이름. */
 export function commandOf(argv: string[]): string | undefined {
