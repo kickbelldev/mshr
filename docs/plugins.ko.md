@@ -6,7 +6,7 @@ mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인�
 
 | 들어 있는 것 | 하는 일 | 쓰는 앱 |
 | --- | --- | --- |
-| `bin/msh`, `lib/msh.mjs` | packages/cli를 한 파일로 묶은 msh (Node.js 24+만 필요). Claude Code는 `bin/`을 PATH에 올려 바로 쓰고, Claude·Codex/ChatGPT 모두 `bin/msh mcp`로 MCP 서버를 띄운다 | 전부 |
+| `bin/msh`, `lib/msh.mjs` | packages/cli를 한 파일로 묶은 msh (Node.js 24+만 필요. Node.js가 없으면 `bin/msh`가 무엇을 설치할지 알린다). Claude Code는 `bin/`을 PATH에 올려 바로 쓰고, Claude·Codex/ChatGPT 모두 `bin/msh mcp`로 MCP 서버를 띄운다 | 전부 |
 | `lib/THIRD-PARTY-NOTICES.txt` | `lib/msh.mjs`에 묶인 오픈소스 패키지와 로고의 라이선스 고지. 실제로 묶인 것에서 만든다 | 전부 |
 | `skills/` | 그래프 실행·위임 지침(run-task-graph)과 기존 그래프 점검 지침(inspect-task-graph) | 전부 |
 | `agents/mshr-step.md` | `@mshr/claude-code`의 `plugin.agents()`에서 생성되는 서브에이전트 정의 (`--subagent mshr:mshr-step`) | Claude Code |

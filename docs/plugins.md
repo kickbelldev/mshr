@@ -6,7 +6,7 @@ mshr ships the `plugin/` folder as a plugin for both Claude and Codex/ChatGPT, a
 
 | Contents | What it does | Used by |
 | --- | --- | --- |
-| `bin/msh`, `lib/msh.mjs` | msh, with packages/cli bundled into one file (needs only Node.js 24+). Claude Code puts `bin/` on PATH so it works right away. Claude and Codex/ChatGPT both start the MCP server with `bin/msh mcp` | All |
+| `bin/msh`, `lib/msh.mjs` | msh, with packages/cli bundled into one file (needs only Node.js 24+; without Node.js, `bin/msh` says what to install). Claude Code puts `bin/` on PATH so it works right away. Claude and Codex/ChatGPT both start the MCP server with `bin/msh mcp` | All |
 | `lib/THIRD-PARTY-NOTICES.txt` | Licenses of the open source packages and logos bundled into `lib/msh.mjs`. Generated from what is actually bundled | All |
 | `skills/` | Instructions for running and delegating a graph (run-task-graph) and for inspecting an existing one (inspect-task-graph) | All |
 | `agents/mshr-step.md` | Subagent definition generated from `plugin.agents()` in `@mshr/claude-code` (`--subagent mshr:mshr-step`) | Claude Code |

@@ -51,6 +51,24 @@ describe("plugin folder", () => {
     expect(r.status).toBe(0);
   });
 
+  it("says what to install when Node.js is missing, and only on stderr", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mshr-no-node-"));
+    try {
+      const msh = (args: string[], PATH: string) => spawnSync(fileURLToPath(new URL("plugin/bin/msh", root)), args, { env: { PATH }, encoding: "utf8" });
+      for (const args of [["--version"], ["mcp"]]) {
+        const missing = msh(args, dir);
+        expect(missing.status).toBe(127);
+        expect(missing.stdout).toBe(""); // MCP 클라이언트가 읽는 자리
+        expect(missing.stderr).toContain("msh needs Node.js 24 or later");
+        expect(missing.stderr).toContain("https://nodejs.org/en/download");
+      }
+      const found = msh(["--version"], `${dirname(process.execPath)}:/usr/bin:/bin`);
+      expect(found).toMatchObject({ status: 0, stdout: `${version}\n`, stderr: "" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("ships the licenses of everything bundled into msh, the map screen included", () => {
     const notices = read("plugin/lib/THIRD-PARTY-NOTICES.txt");
     const names = [...notices.matchAll(/^=+\n(.+?)(?: [\d.]+)? \((.+)\)$/gm)].map((m) => `${m[1]} ${m[2]}`);
