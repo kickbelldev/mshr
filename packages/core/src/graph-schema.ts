@@ -93,9 +93,6 @@ const nodeFields: Record<Exclude<keyof NodeSpec, EngineField>, Schema> = {
   review: { ...text, description: "Adds a node where a member of another team with this role reviews the work." },
 };
 
-/** 그래프 파일의 노드에 쓸 수 있는 필드인가. */
-export const isNodeField = (key: string): boolean => Object.hasOwn(nodeFields, key) || (ENGINE_FIELDS as readonly string[]).includes(key);
-
 /** 승인 노드가 받는 필드. optional은 거절해도 아래로 넘어가게 하므로 받지 않는다. */
 export const APPROVAL_FIELDS: ReadonlySet<string> = new Set(["approve", "options", "recommend", "title", "needs", "inputs", "when", "fixes", "each", "vars"] satisfies (keyof NodeSpec)[]);
 /** 명령을 실행하는 노드가 받지 않는 필드. */
@@ -174,7 +171,10 @@ const budgetFields = map<Budget>({
   agentRuns: { ...amount, description: "Most agent runs, including retries." },
 }, { anyOf: [{ required: ["usd"] }, { required: ["agentRuns"] }] });
 
-const graphFields: Record<Exclude<keyof GraphSpec, "templates" | "planned">, Schema> = {
+/** 엔진이 실행하며 그래프에 적어 두는 것. 파일에는 쓸 수 없고, msh export도 빼고 쓴다. */
+export const ENGINE_GRAPH_FIELDS = ["templates", "planned"] as const satisfies (keyof GraphSpec)[];
+
+const graphFields: Record<Exclude<keyof GraphSpec, (typeof ENGINE_GRAPH_FIELDS)[number]>, Schema> = {
   version: { type: "integer", enum: [1], description: "Always 1." },
   title: { ...said, description: "One line that says what was asked for. It names the run in the list of runs and on the map." },
   runner: { ...runnerName, description: "Default runner for agent nodes. Without it, `host`." },
@@ -194,6 +194,22 @@ const graphFields: Record<Exclude<keyof GraphSpec, "templates" | "planned">, Sch
     description: "Node id → node. Each node has exactly one of `run`, `agent` and `approve`. Ids use lowercase letters, digits, `-` and `_`.",
   },
 };
+
+/** 필드 이름이 정해진 맵마다, msh가 아는 이름. */
+const KNOWN = {
+  graph: [...Object.keys(graphFields), ...ENGINE_GRAPH_FIELDS, "$schema"],
+  budget: Object.keys(budgetFields.properties!),
+  org: Object.keys(orgFields.properties!),
+  team: Object.keys(teamFields.properties!),
+  runner: Object.keys(runnerFields.properties!),
+  node: [...Object.keys(nodeFields), ...ENGINE_FIELDS],
+  when: Object.keys(condition.properties!),
+  each: Object.keys(dynamicEach.properties!),
+};
+export type FieldPlace = keyof typeof KNOWN;
+
+/** 그래프 파일의 이 자리에 쓸 수 있는 필드인가. 맨 위의 x-는 YAML 앵커를 두는 자리라 받는다. */
+export const isField = (place: FieldPlace, key: string): boolean => KNOWN[place].includes(key) || (place === "graph" && key.startsWith("x-"));
 
 export const GRAPH_SCHEMA_URL = "https://raw.githubusercontent.com/kickbelldev/mshr/main/docs/graph.schema.json";
 

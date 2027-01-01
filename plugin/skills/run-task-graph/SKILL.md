@@ -77,7 +77,7 @@ For a review delegated by the lead, use the default host runner, leave team and 
 
 ## 2. Run and wait
 
-Use `msh plan --strict` to reject unknown node fields. For unattended checks, `msh run --foreground --strict --json` exits with 0 on completion, 1 on failure, or 3 for unfinished work such as an agent waiting for a claim. Use `msh show <id> --log` to read full command output if a summary was shortened.
+Use `msh plan --strict` to reject unknown fields. For unattended checks, `msh run --foreground --strict --json` exits with 0 on completion, 1 on failure, or 3 for unfinished work such as an agent waiting for a claim. Use `msh show <id> --log` to read full command output if a summary was shortened.
 
 ```sh
 msh plan            # validate and load mshr.yaml

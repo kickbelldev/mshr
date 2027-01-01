@@ -17158,7 +17158,6 @@ var nodeFields = {
   role: { ...text, description: "The role this agent node needs, such as `frontend`." },
   review: { ...text, description: "Adds a node where a member of another team with this role reviews the work." }
 };
-var isNodeField = (key) => Object.hasOwn(nodeFields, key) || ENGINE_FIELDS.includes(key);
 var APPROVAL_FIELDS = /* @__PURE__ */ new Set(["approve", "options", "recommend", "title", "needs", "inputs", "when", "fixes", "each", "vars"]);
 var NOT_FOR_RUN = ["agent", "approve", "options", "recommend", "runner", "team", "role", "review", "model", "web", "skills"];
 var forbid = (fields) => ({ properties: Object.fromEntries(fields.map((field) => [field, false])) });
@@ -17263,6 +17262,7 @@ var budgetFields = map({
   usd: { ...amount, description: "Most to spend, in US dollars." },
   agentRuns: { ...amount, description: "Most agent runs, including retries." }
 }, { anyOf: [{ required: ["usd"] }, { required: ["agentRuns"] }] });
+var ENGINE_GRAPH_FIELDS = ["templates", "planned"];
 var graphFields = {
   version: { type: "integer", enum: [1], description: "Always 1." },
   title: { ...said, description: "One line that says what was asked for. It names the run in the list of runs and on the map." },
@@ -17283,6 +17283,17 @@ var graphFields = {
     description: "Node id → node. Each node has exactly one of `run`, `agent` and `approve`. Ids use lowercase letters, digits, `-` and `_`."
   }
 };
+var KNOWN = {
+  graph: [...Object.keys(graphFields), ...ENGINE_GRAPH_FIELDS, "$schema"],
+  budget: Object.keys(budgetFields.properties),
+  org: Object.keys(orgFields.properties),
+  team: Object.keys(teamFields.properties),
+  runner: Object.keys(runnerFields.properties),
+  node: [...Object.keys(nodeFields), ...ENGINE_FIELDS],
+  when: Object.keys(condition.properties),
+  each: Object.keys(dynamicEach.properties)
+};
+var isField = (place, key) => KNOWN[place].includes(key) || place === "graph" && key.startsWith("x-");
 var GRAPH_SCHEMA_URL = "https://raw.githubusercontent.com/kickbelldev/mshr/main/docs/graph.schema.json";
 var graphSchema = {
   $schema: "http://json-schema.org/draft-07/schema#",
@@ -17685,7 +17696,7 @@ function validateGraph(graph) {
     if (hasApprove) {
       if (node2.approve.trim() === "")
         errors.push({ node: id, message: "`approve` must be the question for the user" });
-      const extra = Object.keys(node2).filter((key) => isNodeField(key) && !APPROVAL_FIELDS.has(key));
+      const extra = Object.keys(node2).filter((key) => isField("node", key) && !APPROVAL_FIELDS.has(key));
       if (extra.length)
         errors.push({ node: id, message: `an approval node does not take ${extra.map((key) => `\`${key}\``).join(", ")} (only ${[...APPROVAL_FIELDS].join(", ")})` });
     }
@@ -18153,15 +18164,32 @@ function sharedCommands(graph) {
   }
   return out;
 }
+function fieldHint(place, key) {
+  if (isField(place, key + "s"))
+    return `; did you mean ${key}s?`;
+  return place === "graph" && isField("node", key) ? "; it only works inside a node" : "";
+}
 function unknownFields(graph) {
   const out = [];
-  for (const [id, node2] of Object.entries(graph.nodes)) {
-    for (const key of Object.keys(node2)) {
-      if (isNodeField(key))
-        continue;
-      const suggestion = isNodeField(key + "s") ? `; did you mean ${key}s?` : "";
-      out.push({ node: id, message: `unknown node field: ${key}${suggestion}` });
+  const look = (place, value, name = place, node2) => {
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      return;
+    for (const key of Object.keys(value)) {
+      if (!isField(place, key))
+        out.push({ ...node2 === void 0 ? {} : { node: node2 }, message: `unknown ${name} field: ${key}${fieldHint(place, key)}` });
     }
+  };
+  look("graph", graph);
+  look("budget", graph.budget);
+  look("org", graph.org);
+  for (const [name, team] of Object.entries(graph.teams ?? {}))
+    look("team", team, `teams.${name}`);
+  for (const [name, runner] of Object.entries(graph.runners ?? {}))
+    look("runner", runner, `runners.${name}`);
+  for (const [id, node2] of Object.entries(graph.nodes)) {
+    look("node", node2, "node", id);
+    look("when", node2.when, "when", id);
+    look("each", node2.each, "each", id);
   }
   return out;
 }
@@ -18242,6 +18270,9 @@ function preparePlan(spec, strict = false) {
   const expanded = expandTemplates(spec);
   const graph = expandReviews(expanded.graph);
   const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
+  for (const key of ENGINE_GRAPH_FIELDS)
+    if (graph[key] !== void 0)
+      errors.push({ message: `\`${key}\` is where msh keeps its own records; take it out of the graph file` });
   if (strict && !errors.length)
     errors.push(...unknownFields(graph));
   return { graph, errors };
@@ -32498,7 +32529,7 @@ function buildHelp(version) {
 Plan
   msh init                     create .mshr/ state directory
   msh plan [file|-] [--replace] [--strict]   validate and load a graph (YAML or JSON, default mshr.yaml)
-                               --strict rejects unknown node fields
+                               --strict rejects fields msh does not know
   msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
   msh -C <dir> <command>       work on the project at <dir>, ignoring MSHR_ROOT/MSHR_GRAPH from the environment
 
