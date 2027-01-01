@@ -46,14 +46,25 @@ function currentKey(store: Store, state: GraphState, id: string, runner: Resolve
   return { isolated, material, key: keyOf(material) };
 }
 
+/**
+ * 끝난 결과를 남겨 두었다가 다시 쓰는 노드인가.
+ * run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
+ */
+const keepsResult = (node: NodeSpec): boolean => node.agent !== undefined || node.inputs !== undefined;
+
+/** 앞의 결과가 그대로여도 차례가 오면 언제나 다시 도는 노드인가. */
+export const alwaysRuns = (graph: GraphSpec, id: string): boolean => {
+  const node = graph.nodes[id]!;
+  return !keepsResult(node) || isolatedReviewPossible(graph, node, resolveNodeRunner(graph, node));
+};
+
 /** 노드의 실행 캐시 적중 여부와 재사용 불가 이유를 계산한다 (엔진과 남은 일 판정이 같이 쓴다). */
 export function cacheLookup(store: Store, state: GraphState, id: string, runner: ResolvedRunner | null): CacheLookup {
   const graph = state.graph!;
   const node = graph.nodes[id]!;
   const { isolated, material, key } = currentKey(store, state, id, runner);
-  // run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
   const forced = state.nodes.get(id)?.force === true;
-  const cacheable = material.reviewTarget !== null && (node.agent !== undefined || node.inputs !== undefined);
+  const cacheable = material.reviewTarget !== null && keepsResult(node);
   let hit = cacheable && !forced ? store.cacheGet(key) : null;
   let reuseIssue: string | undefined;
   if (isolated) reuseIssue = "the reviewer may receive an isolated worktree with a different Git baseline";

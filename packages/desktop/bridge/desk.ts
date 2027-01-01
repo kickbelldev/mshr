@@ -11,6 +11,7 @@ import type { News } from "./features/board/notices.js";
 import { contextFeature, type ContextOutput } from "./features/context/index.js";
 import { handoverFeature, type HandoverOutput } from "./features/handover/index.js";
 import { mapFeature, type MapOutput } from "./features/map/index.js";
+import type { Row } from "./features/map/scene.js";
 import { projectsFeature, type Listed, type ProjectsOutput } from "./features/projects/index.js";
 import { resultsFeature, type ResultsOutput } from "./features/results/index.js";
 import { schedulesFeature, type Booked, type SchedulesOutput } from "./features/schedules/index.js";
@@ -25,7 +26,7 @@ import { Sent } from "./lib/sent.js";
 import { speakIn } from "./lib/words.js";
 
 /** 창에 보내는 것 (src/wire.rs의 Output). */
-export type Output = BoardOutput<Listed[], Shelf, SettingsDesk, Booked> | MapOutput | TaskOutput | ResultsOutput | HandoverOutput | TalkOutput | ProjectsOutput | ContextOutput | SkillsOutput | SchedulesOutput;
+export type Output = BoardOutput<Listed[], Shelf, SettingsDesk, Booked> | MapOutput | TaskOutput | ResultsOutput | HandoverOutput | TalkOutput<Row> | ProjectsOutput | ContextOutput | SkillsOutput | SchedulesOutput;
 /** 어느 기능의 것도 아닌 명령. */
 interface AppCommands {
   refresh: object;
@@ -66,7 +67,7 @@ export function openDesk(backbone: Backbone, { project, write }: { project?: str
   const results = resultsFeature(app, { changed: () => (task.tell(), context.hand()), shared: () => context.read() });
   const task = taskFeature(app, { picked: map.picked, codeOf: results.codeOf });
   const handover = handoverFeature(app);
-  const talk = talkFeature(app, { remarked: results.remarked });
+  const talk = talkFeature(app, { remarked: results.remarked, rows: map.rows });
   const projects = projectsFeature(app, { forget: forgetProject });
   const skills = skillsFeature(app);
   const settings = settingsFeature(app);

@@ -1,12 +1,14 @@
 /** 일을 맡기고, 그 일의 리드와 말한다. */
+import { rerunImpact } from "@mshr/core";
 import { placeOfWork } from "@mshr/project";
 import { failure, type Actions, type App, type Replied } from "../../app.js";
 import type { AgentName } from "../../entities/agent/agents.js";
 import type { Lead } from "../../entities/lead/leads.js";
 import { GO_ON } from "../../entities/lead/prompts.js";
 import { say } from "../../lib/words.js";
+import { weighed, type Weighed } from "./rerun.js";
 
-export type TalkOutput = { started: { ok: boolean; note: string } } | Replied;
+export type TalkOutput<Row> = { started: { ok: boolean; note: string } } | { weighed: Weighed<Row> } | Replied;
 export interface TalkCommands<Remark> {
   /** apart: 내 폴더를 그대로 두고 worktree에서 고친다. limit: 비용 상한 (달러). */
   start: { project: string | null; folders: string[]; agent: AgentName; model: string | null; text: string; files: string[]; apart: boolean; review: boolean; skills: string[]; web: boolean; limit: number | null; makes: "skill" | null };
@@ -18,8 +20,8 @@ export interface TalkCommands<Remark> {
   join: { agent: AgentName; text: string; files: string[]; taken: boolean };
   /** 실패한 태스크를 리드에게 고치라고 한다. */
   mend: { ids: string[] };
-  /** 끝난 태스크를 그대로 다시 돌린다. */
-  again: { ids: string[] };
+  /** 끝난 태스크를 그대로 다시 돌린다. 다른 태스크도 달라지면 sure가 아닐 때는 돌리지 않고, 무엇이 달라지는지 보낸다. */
+  again: { ids: string[]; sure: boolean };
   /** 이 태스크만 멈춘다. 나머지는 계속 돈다. */
   halt: { id: string };
   resume: object;
@@ -29,8 +31,8 @@ export interface TalkCommands<Remark> {
   stop: object;
 }
 
-/** remarked: 결과에 단 말을 할 말 뒤에 붙인다. */
-export function talkFeature<Remark>({ here, leads, send, reply, open, list }: App<TalkOutput>, { remarked }: { remarked: (lead: Lead, text: string, notes: Remark[]) => string }) {
+/** remarked: 결과에 단 말을 할 말 뒤에 붙인다. rows: 이 태스크들을 지도에서와 같게 그릴 줄. */
+export function talkFeature<Remark, Row extends { title: string }>({ here, leads, send, reply, open, list }: App<TalkOutput<Row>>, { remarked, rows }: { remarked: (lead: Lead, text: string, notes: Remark[]) => string; rows: (ids: string[]) => Row[] }) {
   /** 태스크를 가리키는 말. 리드는 id로 찾고 사용자는 제목으로 안다. */
   function named(id: string) {
     const title = here.map?.nodes.find((n) => n.id === id)?.title;
@@ -66,9 +68,19 @@ export function talkFeature<Remark>({ here, leads, send, reply, open, list }: Ap
       void list().then(() => done).then(list);
     },
     mend: ({ ids }) => ask(ids.map((id) => say("The task {task} failed. Find out why, fix it, then run it again.", { task: named(id) })).join("\n")),
-    again: ({ ids }) => {
-      const { lead } = here;
-      if (lead) leads.rerun(lead.id, ids).catch((e: Error) => reply(false, say("Could not run this again: {why}", { why: e.message }))).then(list);
+    again: ({ ids, sure }) => {
+      const { lead, viewed } = here;
+      if (!lead) return;
+      const failed = (e: unknown) => reply(false, say("Could not run this again: {why}", { why: (e as Error).message }));
+      if (!sure && viewed) {
+        try {
+          const ask = weighed(ids, rerunImpact(viewed.store.events(), ids), rows);
+          if (ask) return send({ weighed: ask });
+        } catch (e) {
+          return failed(e);
+        }
+      }
+      leads.rerun(lead.id, ids).catch(failed).then(list);
     },
     halt: ({ id }) => {
       const { lead } = here;

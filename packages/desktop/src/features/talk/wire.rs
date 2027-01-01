@@ -9,7 +9,7 @@ use crate::{
         handover::wire::{Pull, Take},
         results::wire::Remark,
     },
-    lib::wire::{Block, Mark},
+    lib::wire::{Block, Mark, Row},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -126,6 +126,23 @@ pub struct Started {
     pub note: SharedString,
 }
 
+/// 다시 돌리기 전에 물을 것: 이미 했거나 하고 있는 나머지가 어떻게 되는지.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Weighed {
+    pub ids: Vec<SharedString>,
+    pub title: SharedString,
+    pub groups: Vec<Affected>,
+    pub kept: Option<SharedString>,
+}
+
+/// more: 줄로 적지 않은 것이 몇 개인지.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Affected {
+    pub label: SharedString,
+    pub rows: Vec<Row>,
+    pub more: Option<SharedString>,
+}
+
 /// 앱이 백본에 보내는 한 줄.
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
@@ -137,8 +154,8 @@ pub enum Command {
     /// taken: 먼저 하던 에이전트의 몫까지 가져온다.
     Join { agent: SharedString, text: String, files: Vec<SharedString>, taken: bool },
     Mend { ids: Vec<SharedString> },
-    /// 끝난 태스크를 그대로 다시 돌린다.
-    Again { ids: Vec<SharedString> },
+    /// 끝난 태스크를 그대로 다시 돌린다. 다른 태스크도 달라지면 sure가 아닐 때는 Output::Weighed가 먼저 온다.
+    Again { ids: Vec<SharedString>, sure: bool },
     /// 이 태스크만 멈춘다.
     Halt { id: SharedString },
     Resume,
@@ -148,3 +165,18 @@ pub enum Command {
 }
 
 impl Sent for Command {}
+
+#[cfg(test)]
+mod tests {
+    use crate::wire::Output;
+
+    /// 백본이 실제로 만든 것(rerun.test.ts가 고쳐 쓴다)을 앱이 읽을 수 있는가.
+    #[test]
+    fn reads_what_a_rerun_would_change() {
+        let Output::Weighed(weighed) = serde_json::from_str(include_str!("../../../bridge/features/talk/weighed.fixture.json")).unwrap() else { panic!() };
+        let [asks, maybe] = &weighed.groups[..] else { panic!() };
+        assert_eq!((weighed.ids.len(), weighed.kept.is_some()), (1, true));
+        assert_eq!((asks.rows[0].title.as_ref(), asks.more.is_none()), ("규칙 승인", true));
+        assert_eq!((maybe.rows[0].mono, maybe.more.is_some()), (true, true));
+    }
+}

@@ -1,5 +1,7 @@
 import { questionPrompt } from "./messages.js";
 import { isDeepStrictEqual } from "node:util";
+import { alwaysRuns } from "./cache-reuse.js";
+import { nodeKind } from "./graph.js";
 import { currentPlan } from "./plan.js";
 import { type TimedEvent } from "./events.js";
 import { PatchError, patchGraph, preparePatch } from "./patch.js";
@@ -56,6 +58,37 @@ export function previewEdits(events: TimedEvent[], ops: PatchOp[], user: SkillUs
   }
   const unchanged = [...after.nodes.keys()].filter(id => !affected.has(id));
   return { rev: before.rev, affected: [...affected], reset: result.reset, force: result.force, removed, released, unchanged };
+}
+
+/** 노드들을 다시 돌리면 이미 했거나 하고 있는 나머지가 어떻게 되는지. 아직 시작하지 않은 노드는 달라질 것이 없어 넣지 않는다. */
+export interface RerunImpact {
+  /** 받은 답이 사라져 사용자에게 다시 물을 승인 */
+  asks: string[];
+  /** 앞의 결과가 그대로여도 다시 도는 것 */
+  again: string[];
+  /** 앞의 결과가 달라지면 다시 도는 것 */
+  maybe: string[];
+  /** 지금 결과를 그대로 쓰는 것 */
+  kept: string[];
+}
+
+/** applyEdits로 ids를 rerun하기 전에, 같은 편집이 무엇을 다시 평가할지 본다. */
+export function rerunImpact(events: TimedEvent[], ids: string[]): RerunImpact {
+  const state = deriveState(events);
+  const reset = new Set(preparePatch(state, ids.map((id) => ({ op: "rerun", id }))).result.reset);
+  const impact: RerunImpact = { asks: [], again: [], maybe: [], kept: [] };
+  for (const [id, { status, stoppedBy }] of state.nodes) {
+    // 사용자가 멈춘 노드는 그 노드를 다시 돌리라고 하기 전에는 그대로 멈춰 있다 (state.ts).
+    if (ids.includes(id) || stoppedBy || status === "pending" || status === "ready") continue;
+    if (!reset.has(id)) {
+      if (status === "succeeded" || status === "cached") impact.kept.push(id);
+    } else if (status === "skipped") impact.maybe.push(id);
+    else if (nodeKind(state.graph!.nodes[id]!) === "approval") impact.asks.push(id);
+    // 맡긴 배정은 거두고, 실패는 캐시에 없다.
+    else if (status === "claimed" || status === "failed" || alwaysRuns(state.graph!, id)) impact.again.push(id);
+    else impact.maybe.push(id);
+  }
+  return impact;
 }
 
 /** 편집, 배정 해제 알림, 재실행 대상은 모두 같은 그래프 상태를 기준으로 한다. */

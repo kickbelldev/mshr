@@ -270,9 +270,15 @@ else console.log(JSON.stringify({ type: "result", is_error: false, result: "watc
     window.say({ do: "halt", id: "greet" });
     await vi.waitFor(() => expect(window.heard.findLast((one) => one.replied)?.replied).toMatchObject({ ok: false, note: "This task had already ended." }));
 
-    window.say({ do: "again", ids: ["greet"] });
+    // 뒤의 태스크도 달라지면 먼저 그것을 보이고, 그래도 하라고 하면 돌린다.
+    window.say({ do: "again", ids: ["greet"], sure: false });
+    const weighed = await vi.waitFor(() => window.heard.findLast((one) => one.weighed)?.weighed ?? expect.fail(), 12_000);
+    expect(weighed).toMatchObject({ ids: ["greet"], title: "Run “Greet” again?", groups: [{ label: "Runs again", rows: [{ id: "other", title: "Other", tone: "working" }] }] });
+    expect([weighed.groups.length, weighed.kept, greeted()]).toEqual([1, undefined, "hi\n"]);
+    window.say({ do: "again", ids: ["greet"], sure: true });
     await vi.waitFor(() => expect(greeted()).toBe("hi\nhi\n"), 12_000);
-    window.say({ do: "again", ids: ["spend"] });
+    // 달라질 것이 없으면 바로 돌린다.
+    window.say({ do: "again", ids: ["spend"], sure: false });
     await vi.waitFor(async () => expect(await still()).toBe(false), 12_000);
     await vi.waitFor(() => expect(readFileSync(join(home, "shop", "told"), "utf8")).toMatch(/greet[^]*spend/), 12_000);
     window.say({ do: "stop" });

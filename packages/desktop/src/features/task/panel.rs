@@ -299,7 +299,7 @@ impl Desk {
 
     /// 끝난 태스크들을 그대로 다시 돌린다.
     pub fn run_again(&self, ids: &[SharedString], cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        self.ask_once(false, talk::wire::Command::Again { ids: ids.to_vec() }, cx)
+        self.ask_once(false, talk::wire::Command::Again { ids: ids.to_vec(), sure: false }, cx)
     }
 
     fn ask_once(&self, fix: bool, command: talk::wire::Command, cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {

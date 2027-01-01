@@ -20842,12 +20842,13 @@ function currentKey(store, state, id, runner) {
   const material = keyMaterial(store.root, node2, depOutputs(state, id), runner, id, scope2, store.graph);
   return { isolated, material, key: keyOf(material) };
 }
+var keepsResult = (node2) => node2.agent !== void 0 || node2.inputs !== void 0;
 function cacheLookup(store, state, id, runner) {
   const graph = state.graph;
   const node2 = graph.nodes[id];
   const { isolated, material, key } = currentKey(store, state, id, runner);
   const forced = state.nodes.get(id)?.force === true;
-  const cacheable = material.reviewTarget !== null && (node2.agent !== void 0 || node2.inputs !== void 0);
+  const cacheable = material.reviewTarget !== null && keepsResult(node2);
   let hit = cacheable && !forced ? store.cacheGet(key) : null;
   let reuseIssue;
   if (isolated)
