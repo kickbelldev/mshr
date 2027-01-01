@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { answerMessage, currentPlan, deferAnswer, deriveState, handBack, inboxReady, leadMessages, mshCommand, readInbox, sendMessage, type QuestionDetail, type Store } from "@mshr/core";
-import { TALK_WAIT_SECONDS } from "./argv.js";
+import { recommendedIndex, TALK_WAIT_SECONDS } from "./argv.js";
 import type { CommandHandler } from "./index.js";
 import { inHeadlessRun, needId, UsageError } from "./input.js";
 import { LATE_ANSWER, renderInbox, renderLeadMessage, renderQuestion, workerCommand } from "./render.js";
@@ -20,12 +20,10 @@ function claimOf({ values, command }: Context, store: Store): string | undefined
   return values.claim;
 }
 
-/** 답할 쪽이 볼 맥락. --recommend는 1부터 센다. */
-function detailFrom({ context, option, recommend }: Context["values"]): QuestionDetail {
-  if (recommend !== undefined && !(Number(recommend) >= 1 && Number(recommend) <= (option?.length ?? 0) && Number.isInteger(Number(recommend)))) {
-    throw new UsageError("--recommend takes the number of one of the --option values (1 is the first)");
-  }
-  return { context, options: option, ...(recommend !== undefined ? { recommended: Number(recommend) - 1 } : {}) };
+/** 답할 쪽이 볼 맥락. */
+function detailFrom(values: Context["values"]): QuestionDetail {
+  const recommended = recommendedIndex(values);
+  return { context: values.context, options: values.option, ...(recommended !== undefined ? { recommended } : {}) };
 }
 
 const waitSeconds = (values: Context["values"]) => Number(values.timeout ?? TALK_WAIT_SECONDS);

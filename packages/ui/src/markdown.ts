@@ -117,7 +117,7 @@ export const isRemote = (href: string) => /^https?:\/\//i.test(href);
 /** 화면이 서식으로 보이는 글 전부. 명령 노드의 명령과 출력은 글자 그대로 보인다. */
 function* writtenIn(map: MapData): Generator<string | undefined> {
   for (const m of map.messages ?? []) yield* [m.text, m.context, ...(m.options ?? []), m.answer?.text];
-  for (const n of map.nodes) if (n.kind !== "run") yield* [n.text, n.summary, ...n.segments.map((s) => s.summary)];
+  for (const n of map.nodes) if (n.kind !== "run") yield* [n.text, ...(n.options ?? []).map((option) => option.text), n.summary, ...n.segments.map((s) => s.summary)];
 }
 
 /** 지도의 글이 가리키는 이 컴퓨터의 그림. 서버는 여기 있는 것만 읽어 준다. */

@@ -1,4 +1,5 @@
 import { MODEL_TIERS } from "./model.js";
+import { OPTION_LIMIT, OPTIONS_MAX } from "./options.js";
 import { HOST, PRESET_RUNNERS } from "./runners.js";
 import { SKILL_REF } from "./skill-files.js";
 import type { Budget, Condition, DynamicEach, GraphSpec, NodeSpec, OrgLimits, RunnerSpec, TeamSpec } from "./types.js";
@@ -23,6 +24,7 @@ type EngineField = (typeof ENGINE_FIELDS)[number];
 
 const text = { type: "string" };
 const said = { type: "string", pattern: "\\S" };
+const choice = { ...said, maxLength: OPTION_LIMIT };
 const flag = { type: "boolean" };
 const texts = { type: "array", items: text };
 const textMap = { type: "object", additionalProperties: text };
@@ -41,7 +43,7 @@ const dynamicEach = map<DynamicEach>({
 }, { required: ["from"] });
 
 const condition = map<Condition>({
-  from: { ...said, description: "The node whose result to look at. It must be in `needs` and declare `result`." },
+  from: { ...said, description: "The node whose result to look at. It must be in `needs` and declare `result` or `options`." },
   path: { ...text, description: "Where the value is in the result, separated by dots. Without it, the whole result." },
   equals: { description: "Run only if the value is equal to this." },
   notEquals: { description: "Run only if the value is different from this." },
@@ -53,6 +55,11 @@ const nodeFields: Record<Exclude<keyof NodeSpec, EngineField>, Schema> = {
   run: { ...text, description: "A shell command. msh runs it directly." },
   agent: { ...text, description: "Instructions for an agent." },
   approve: { ...said, description: "What to ask the user. Later nodes wait until the user approves." },
+  options: {
+    ...orMap({ type: "array", items: choice, minItems: 2, maxItems: OPTIONS_MAX, uniqueItems: true }, { propertyNames: { pattern: "\\S" }, additionalProperties: choice, minProperties: 2, maxProperties: OPTIONS_MAX }),
+    description: "Choices for an approval node: a list, or a map of value → what the user sees. The user has to pick one to approve, and its value becomes the node's result, which `when` can read.",
+  },
+  recommend: { ...said, description: "The value of the one of `options` you suggest." },
   title: { ...text, description: "A short name shown in the map in place of the id." },
   needs: { ...texts, description: "Nodes that must finish first. List only real dependencies." },
   inputs: { ...texts, description: "Globs of the files that affect the result. A run node is cached only if it has `inputs` or follows an approval; use `[]` if it depends only on its `needs`." },
@@ -70,7 +77,7 @@ const nodeFields: Record<Exclude<keyof NodeSpec, EngineField>, Schema> = {
     ...orMap({ type: "array", minItems: 1, items: { ...textMap, minProperties: 1 } }, dynamicEach),
     description: "Creates one node per item: a list of maps, or `{ from, path }` to expand a list in another node's result during the run. The node id must contain a `{name}`.",
   },
-  vars: { ...textMap, description: "Replaces `{name}` in instructions, commands, `inputs`, `needs` and `fixes`." },
+  vars: { ...textMap, description: "Replaces `{name}` in instructions, commands, `options`, `inputs`, `needs` and `fixes`." },
   result: {
     ...orMap(text, { $ref: "#/definitions/resultSchema" }),
     description: "The JSON result this node leaves behind: a JSON Schema (2020-12) that msh checks it against, or text that only describes it.",
@@ -90,9 +97,9 @@ const nodeFields: Record<Exclude<keyof NodeSpec, EngineField>, Schema> = {
 export const isNodeField = (key: string): boolean => Object.hasOwn(nodeFields, key) || (ENGINE_FIELDS as readonly string[]).includes(key);
 
 /** 승인 노드가 받는 필드. optional은 거절해도 아래로 넘어가게 하므로 받지 않는다. */
-export const APPROVAL_FIELDS: ReadonlySet<string> = new Set(["approve", "title", "needs", "inputs", "when", "fixes", "each", "vars"] satisfies (keyof NodeSpec)[]);
+export const APPROVAL_FIELDS: ReadonlySet<string> = new Set(["approve", "options", "recommend", "title", "needs", "inputs", "when", "fixes", "each", "vars"] satisfies (keyof NodeSpec)[]);
 /** 명령을 실행하는 노드가 받지 않는 필드. */
-const NOT_FOR_RUN = ["agent", "approve", "runner", "team", "role", "review", "model", "web", "skills"] satisfies (keyof NodeSpec)[];
+const NOT_FOR_RUN = ["agent", "approve", "options", "recommend", "runner", "team", "role", "review", "model", "web", "skills"] satisfies (keyof NodeSpec)[];
 
 const forbid = (fields: string[]) => ({ properties: Object.fromEntries(fields.map((field) => [field, false])) });
 
@@ -105,6 +112,8 @@ const node: Schema = {
   anyOf: [{ required: ["run"] }, { required: ["agent"] }, { required: ["approve"] }],
   allOf: [
     { if: { required: ["run"] }, then: forbid(NOT_FOR_RUN) },
+    { if: { required: ["agent"] }, then: forbid(["options", "recommend"]) },
+    { if: { required: ["recommend"] }, then: { required: ["options"] } },
     { if: { required: ["approve"] }, then: forbid(Object.keys(nodeFields).filter((field) => !APPROVAL_FIELDS.has(field))) },
   ],
 };

@@ -183,6 +183,20 @@ describe("msh", () => {
     expect(json("wait", "--timeout", "20")).toMatchObject({ reason: "done", nodes: { ok: { status: "succeeded", summary: "yes, go ahead" } } });
   });
 
+  it("asks the user to pick one of the options and goes on with that branch", () => {
+    msh("add", "look", "--approve", "Which layout?", "--option", "sidebar", "--option", "tabs", "--recommend", "2");
+    writeFileSync(join(dir, "ops.json"), JSON.stringify(["sidebar", "tabs"].map((id) => ({ op: "add", id, node: { run: `echo ${id}`, needs: ["look"], when: { from: "look", equals: id } } }))));
+    msh("patch", "ops.json");
+    msh("run");
+    const { ask } = json("wait", "--timeout", "20").approvals[0];
+    expect(msh("status")).toMatch(/option "sidebar"\n  option "tabs" \(recommended\)\n  ask the user to pick one/);
+    expect(() => msh("approve", "look", "--ask", ask, "--answer", "tabs please")).toThrow(/needs a choice: "sidebar", "tabs"/);
+    expect(() => msh("reject", "look", "--ask", ask, "--option", "tabs", "--reason", "no")).toThrow(/goes with msh approve/);
+    msh("approve", "look", "--ask", ask, "--option", "tabs", "--answer", "tabs please");
+    expect(json("wait", "--timeout", "20")).toMatchObject({ reason: "done", nodes: { look: { status: "succeeded" }, sidebar: { status: "skipped" }, tabs: { status: "succeeded" } } });
+    expect(() => msh("add", "x", "--approve", "?", "--option", "a", "--recommend", "2")).toThrow(/number of one of/);
+  });
+
   it("writes a run map, explains cache decisions, and shows the budget", () => {
     writeFileSync(join(dir, "mshr.yaml"), `version: 1\nbudget: { agentRuns: 5 }\nnodes:\n  a: { run: "echo a", inputs: [] }\n`);
     msh("plan");

@@ -202,7 +202,13 @@ pub enum Command {
     Select { id: Option<SharedString> },
     Fold { id: SharedString },
     Height { key: SharedString, height: f32 },
-    Reply { key: SharedString, kind: ReplyKind, text: String },
+    Reply {
+        key: SharedString,
+        kind: ReplyKind,
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        choice: Option<SharedString>,
+    },
 }
 
 impl Sent for Command {}
@@ -221,6 +227,7 @@ mod tests {
         assert_eq!((request.action, request.take.is_some()), (Some(LeadAction::Stop), false));
         assert_eq!(map.cells.iter().filter(|cell| cell.ask.is_some()).count(), 1);
         assert_eq!(map.loose_asks().count(), 1);
+        assert!(map.asks.iter().any(|ask| ask.kind == AskKind::Approval && ask.options[0].pick == "short" && ask.options[0].recommended));
         assert_eq!(scene.home.unwrap().name, "가게");
         let detail = map.detail.unwrap();
         assert!(detail.folds.iter().any(|fold| fold.said.is_some()) && detail.folds.iter().any(|fold| fold.rows.is_some()));

@@ -1,4 +1,5 @@
 import { APPROVAL_FIELDS, FINGERPRINTS, ID_PATTERN, ISOLATIONS, isNodeField } from "./graph-schema.js";
+import { optionsProblem, readableResult } from "./options.js";
 import { undeclaredVars } from "./run-env.js";
 import { looseFields, pathProblem, schemaError } from "./result-schema.js";
 import { HOST, resolveRunner, webRefused } from "./runners.js";
@@ -58,7 +59,7 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
       const each = node.each as DynamicEach;
       if (!(each.from in graph.nodes)) errors.push({ node: id, message: `each.from: unknown node ${each.from}` });
       if (each.path !== undefined && typeof each.path !== "string") errors.push({ node: id, message: "each.path must be a string like candidates or data.items" });
-      else if (graph.nodes[each.from] && !graph.nodes[each.from]!.result) errors.push({ node: id, message: `each.from: ${each.from} must declare \`result\` (what JSON it hands over)` });
+      else if (graph.nodes[each.from] && !readableResult(graph.nodes[each.from]!)) errors.push({ node: id, message: `each.from: ${each.from} must declare \`result\` (what JSON it hands over)` });
     }
     const hasRun = typeof node.run === "string";
     const hasAgent = typeof node.agent === "string";
@@ -71,6 +72,8 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
       const extra = Object.keys(node).filter((key) => isNodeField(key) && !APPROVAL_FIELDS.has(key));
       if (extra.length) errors.push({ node: id, message: `an approval node does not take ${extra.map((key) => `\`${key}\``).join(", ")} (only ${[...APPROVAL_FIELDS].join(", ")})` });
     }
+    const wrongOptions = optionsProblem(node);
+    if (wrongOptions) errors.push({ node: id, message: wrongOptions });
     if (node.fingerprint !== undefined && !FINGERPRINTS.includes(node.fingerprint)) {
       errors.push({ node: id, message: "fingerprint must be `log` or `exit`" });
     }
@@ -104,8 +107,8 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     if (node.when !== undefined) {
       if (!node.when || typeof node.when !== "object" || typeof node.when.from !== "string") errors.push({ node: id, message: "`when` needs from: <node> (and path/equals/notEquals/in)" });
       else if (!(node.needs ?? []).includes(node.when.from)) errors.push({ node: id, message: `when.from ${node.when.from} must be in needs` });
-      else if (graph.nodes[node.when.from] && !graph.nodes[node.when.from]!.result && !graph.nodes[node.when.from]!.planner)
-        errors.push({ node: id, message: `when.from: ${node.when.from} must declare \`result\`` });
+      else if (graph.nodes[node.when.from] && !readableResult(graph.nodes[node.when.from]!) && !graph.nodes[node.when.from]!.planner)
+        errors.push({ node: id, message: `when.from: ${node.when.from} must declare \`result\`, or \`options\` if it is an approval` });
     }
     if (node.outputs !== undefined && !(Array.isArray(node.outputs) && node.outputs.length > 0 && node.outputs.every((o) => typeof o === "string")))
       errors.push({ node: id, message: "`outputs` must be a non-empty list of file globs (relative to the project root)" });
@@ -163,7 +166,9 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
 function misreadResults(graph: GraphSpec, node: NodeSpec): string[] {
   const out: string[] = [];
   const look = (field: string, from: string, path: unknown, want: Parameters<typeof pathProblem>[2]) => {
-    const schema = graph.nodes[from]?.result;
+    const source = graph.nodes[from];
+    if (!source || optionsProblem(source)) return;
+    const schema = readableResult(source);
     if (!schema || typeof schema === "string" || schemaError(schema) || (path !== undefined && typeof path !== "string")) return;
     const wrong = pathProblem(schema, path, want);
     if (wrong) out.push(`${field}: ${from}: ${wrong}`);
@@ -280,6 +285,8 @@ export function instantiate(id: string, node: NodeSpec, entry: Record<string, st
 
 function fillNode(node: NodeSpec, vars: Record<string, string>): NodeSpec {
   const f = (t: string) => fillVars(t, vars);
+  /** 아직 검사하지 않은 값: 글이 아니면 그대로 두어 validateGraph가 알린다. */
+  const fill = (t: string) => (typeof t === "string" ? f(t) : t);
   const out: NodeSpec = { ...node };
   delete out.each;
   delete out.vars;
@@ -287,6 +294,9 @@ function fillNode(node: NodeSpec, vars: Record<string, string>): NodeSpec {
   if (out.run !== undefined) out.run = fillVars(out.run, Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, shellQuote(v)])));
   if (out.agent !== undefined) out.agent = f(out.agent);
   if (out.approve !== undefined) out.approve = f(out.approve);
+  if (Array.isArray(out.options)) out.options = out.options.map(fill);
+  else if (out.options && typeof out.options === "object") out.options = Object.fromEntries(Object.entries(out.options).map(([value, text]) => [f(value), fill(text)]));
+  if (typeof out.recommend === "string") out.recommend = f(out.recommend);
   if (out.cwd !== undefined) out.cwd = f(out.cwd);
   if (out.inputs) out.inputs = out.inputs.map(f);
   if (out.outputs) out.outputs = out.outputs.map(f);

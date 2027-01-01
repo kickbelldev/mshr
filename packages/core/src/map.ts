@@ -10,6 +10,7 @@ import { judgeRun, type RunState } from "./run-state.js";
 import { hasPendingReshape } from "./reshape.js";
 import { ownerLabel, resolveNodeRunner, type Route, routeOf } from "./runners.js";
 import { nodeKind } from "./graph.js";
+import type { ApprovalOption } from "./options.js";
 import { messagesOf, type MapMessage } from "./messages.js";
 import type { GraphSpec, NodeKind, NodeSpec, NodeStatus } from "./types.js";
 
@@ -70,6 +71,9 @@ export interface MapNode {
   phase: NodePhase;
   /** 승인 노드: 지금 열린 물음의 id. 화면의 답은 이 물음에만 붙는다. */
   ask?: string;
+  /** 그 물음에서 고를 안과, 추천하는 것의 값. 고른 뒤에는 result에 그 값이 있다. */
+  options?: ApprovalOption[];
+  recommend?: string;
   /** 끝나기 전에 이 작업만 멈췄다. user: 사용자가 앱에서. command: msh stop <id>로. */
   stopped?: "user" | "command";
   /** 끝난 승인 노드: user면 사용자가 화면에서 직접 답했고, lead면 리드가 사용자의 답을 옮겨 적었다. */
@@ -243,7 +247,7 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
   };
   const state = deriveState(events, follow, first);
 
-  const asks = new Map(pendingApprovals(state).map((a) => [a.id, a.ask]));
+  const asks = new Map(pendingApprovals(state).map((a) => [a.id, a]));
 
   const last = events.at(-1)!;
   const live = [...segments.values()].some((list) => list.some((s) => s.end === undefined));
@@ -260,6 +264,7 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
     // 노드의 model이 먼저 (러너가 환경 변수로 받는다), 없으면 러너 명령에 적힌 모델.
     const model = n.model ?? (command ? modelOf(command) : undefined);
     const ns = state.nodes.get(id);
+    const ask = asks.get(id);
     const status = ns?.status ?? "removed";
     // 결과와 요약은 지금 상태를 만든 시도의 것만 (끝난 노드). 다시 도는 노드에 지난 시도의 것을 붙이지 않는다.
     const done = ns && isTerminal(ns.status) ? ns : undefined;
@@ -282,7 +287,7 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
       ...(n.outputs ? { outputs: n.outputs } : {}),
       status,
       phase: phaseOf({ status, kind, ...(route ? { route } : {}) }),
-      ...(asks.has(id) ? { ask: asks.get(id)! } : {}),
+      ...(ask ? { ask: ask.ask, ...(ask.options ? { options: ask.options } : {}), ...(ask.recommend !== undefined ? { recommend: ask.recommend } : {}) } : {}),
       ...(ns?.stopped ? { stopped: ns.stoppedBy ?? "command" as const } : {}),
       ...(kind === "approval" && (status === "succeeded" || status === "failed") ? { answeredBy: ns?.answeredVia ? "user" as const : "lead" as const } : {}),
       origin: origin.get(id) ?? 0,

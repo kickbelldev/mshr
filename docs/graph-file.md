@@ -52,6 +52,8 @@ There are three kinds of node: `run` (the runtime runs it in a shell), `agent` (
 | `run` | string | A shell command. msh runs it directly. |
 | `agent` | string | Instructions for an agent. |
 | `approve` | string | What to ask the user. Later nodes wait until the answer is recorded with `msh approve` or `msh reject`. If a node before it runs again, or a file that it or a node before it lists in `inputs` or `outputs` changes before the user approves, msh asks again. One approval lets the `run` nodes after it succeed once: calling `msh run` again doesn't repeat them, even without `inputs`. This includes `run` nodes that follow through other `run` nodes, but not those after an `agent` node. |
+| `options` | list \| map | Choices for an `approve` node, 2 to 6. The user has to pick one to approve, and it becomes the node's result. See [Letting the user choose](#letting-the-user-choose). |
+| `recommend` | one of `options` | The choice you suggest. It is marked, not picked in advance. |
 | `title` | string | A short name shown prominently in the map in place of the id. In the terminal (`msh status`, `msh resume`) and in subagent names it appears together with the id. Changing it doesn't invalidate the cache. |
 | `needs` | list of ids | Nodes that must finish first. List only real dependencies; unnecessary ones reduce parallelism. |
 | `inputs` | list of globs | Files that affect the result. They are part of the cache key. **A run node is cached only if it has `inputs`** (or follows an approval, see `approve`). Use `inputs: []` if it depends only on its `needs`. For test and check nodes, list the source and test files they read. An agent node is cached even without `inputs`, so list the files its instructions rely on, such as a spec. Otherwise it won't run again when you edit them. |
@@ -77,7 +79,7 @@ There are three kinds of node: `run` (the runtime runs it in a shell), `agent` (
 |---|---|---|
 | `each` | list of maps | Creates one node per item. The node id must contain a `{name}`, for example `research-{tool}`. Writing `research-{tool}` in another node's `needs` waits for all the nodes it created. |
 | `each` | `{ from: <id>, path: <location> }` | Expands during the run: creates one node per item of the list in the `from` node's result (JSON). If the list changes, it expands again, and items that stayed the same keep their cached result. Object items provide `{field}`, and every item provides `{item}` and `{index}`. |
-| `vars` | map | Replaces `{name}` in instructions, commands, `inputs`, `needs` and `fixes`. `{id}` is the node id. |
+| `vars` | map | Replaces `{name}` in instructions, commands, `options`, `inputs`, `needs` and `fixes`. `{id}` is the node id. |
 
 Inside `[ ]` or `{ }`, put quotes around any value that contains `{name}`; otherwise YAML reads it as a map. In `run`, each value is inserted as one quoted shell word.
 
@@ -131,6 +133,33 @@ compare-{name}:
 - **`msh plan` checks the readers too.** It refuses an `each` or `when` that reads a field the schema doesn't declare, an `each` on something that isn't always a list, and a `when` that compares with a value the field can never have.
 - **A result that doesn't match is not accepted.** `msh done` says what is wrong, records nothing and keeps the assignment, so the agent can correct the JSON and run it again. A headless agent is started once more with the same explanation. A run node fails, with the explanation in its summary.
 - Unknown keywords are errors, so a misspelled one isn't silently ignored. `format` is not checked.
+
+### Letting the user choose
+
+Give an `approve` node `options` when the user should pick one of several:
+
+```yaml
+layout:
+  approve: Which layout should we build?
+  needs: [draft-sidebar, draft-tabs]
+  options:
+    sidebar: Sidebar on the left. More room for long menus.
+    tabs: Tabs on top. Better on small screens.
+  recommend: sidebar
+build-sidebar:
+  agent: Build the sidebar layout.
+  needs: [layout]
+  when: { from: layout, equals: sidebar }
+build-tabs:
+  agent: Build the tab layout.
+  needs: [layout]
+  when: { from: layout, equals: tabs }
+```
+
+- **The result is the name on the left**, here `sidebar` or `tabs`, and the user sees the text on the right. With a list, such as `options: [staging, production]`, the text is also the result.
+- **Branch with `when`.** `msh plan` refuses a `when` that compares with something that isn't one of the options. A node that only needs to know the choice can leave `when` out: it gets the choice and the user's comment like any other result.
+- **The user picks on the run map or in the desktop app, or tells the lead**, who records it with `msh approve layout --ask <ask id> --option sidebar --answer "..."`. An approval without a choice is not recorded.
+- **To turn down every option, the user rejects.** That works as it does without `options`.
 
 ## Graph fields
 

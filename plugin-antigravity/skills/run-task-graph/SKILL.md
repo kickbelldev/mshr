@@ -108,6 +108,15 @@ An `approve` node holds everything after it until the user answers. Put one in f
 
 When `msh wait` lists `waiting for the user`, ask the user that question with what they need to decide, such as the upstream summaries. Record their answer with the printed `msh approve` or `msh reject` command, using their words. Never answer for them. If `msh approve` says files changed after the question was asked, the approval was not recorded: run `msh wait`, tell the user what changed, and ask again. Do not reuse their earlier answer. Keep running `msh wait` for other work while they decide. If only approvals are left, `msh wait` returns at once, so end your turn with the question instead of polling.
 
+When the user should pick one of several drafts or plans, add `options` (a list, or a map of value → what the user sees) and `recommend`, and branch on the choice:
+
+```yaml
+  layout: { approve: "Which layout?", needs: [drafts], options: { sidebar: "Sidebar on the left", tabs: "Tabs on top" }, recommend: sidebar }
+  build-tabs: { agent: "Build the tab layout.", needs: [layout], when: { from: layout, equals: tabs } }
+```
+
+Show the user every option. Record the one they picked with `--option`, and never pick for them, even the recommended one. If they want none of them, reject with their reason.
+
 If anything before the node runs again, the approval no longer counts and msh asks again, even when the summaries are the same. An answer to an old question is refused.
 
 ### Let the user answer on the map

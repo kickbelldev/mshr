@@ -172,7 +172,7 @@ describe("sceneOf", () => {
     const channels = ["이메일", "푸시", "문자", "앱"].flatMap((name) => [
       node(`${name} 보내기`, name === "문자" ? "working" : "done", { needs: ["살피기"] }), node(`${name} 시험`, "pending", { kind: "run", text: "pnpm test", needs: [`${name} 보내기`] }),
     ]);
-    const data = map([working[0]!, ...channels, node("승인", "user", { kind: "approval", ask: "a1", needs: ["살피기"], text: "이대로 보낼까요?" })], {
+    const data = map([working[0]!, ...channels, node("승인", "user", { kind: "approval", ask: "a1", needs: ["살피기"], text: "어느 것으로 보낼까요?", options: [{ value: "short", text: "**짧은** 글" }, { value: "long", text: "긴 글" }], recommend: "short" })], {
       messages: [question("문자 보내기"), { id: "m1", t: 3, from: { kind: "agent", node: "살피기" }, to: [{ kind: "lead" }], text: "`search.ts`만 봅니다." } as MapMessage],
     });
     const scene = sceneOf(data, at, look({ picked: { id: "살피기", origin: 0 } as Look["picked"] }), lead(), { id: "p1", name: "가게" });

@@ -30,6 +30,7 @@ export {
   type FailOptions,
 } from "./agent.js";
 export { replyAsUser, type UserReply, type UserReplyNews } from "./user-reply.js";
+export { optionsOf, type ApprovalOption } from "./options.js";
 export { answerApproval, pendingApprovals, type PendingApproval } from "./approval.js";
 export { decide, finishable, held, Refusal, transition, type Command } from "./assign.js";
 export { workerMain } from "./worker.js";

@@ -91,6 +91,19 @@ describe("approving on the map", () => {
     expect(() => replyAsUser(store, plan(), { kind: "approve", node: "ok", ask, text: "" })).toThrow(/no longer open/);
   });
 
+  it("records the choice and tells the lead which one it was", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { ok: { approve: "Which?", options: { a: "Plan A", b: "Plan B" }, recommend: "b" } } } });
+    await runWorker(store);
+    wait();
+    const { ask } = pendingApprovals(state())[0]!;
+    expect(map().nodes[0]).toMatchObject({ ask, options: [{ value: "a", text: "Plan A" }, { value: "b", text: "Plan B" }], recommend: "b" });
+    expect(() => replyAsUser(store, plan(), { kind: "approve", node: "ok", ask, text: "" })).toThrow(/needs a choice/);
+    replyAsUser(store, plan(), { kind: "approve", node: "ok", ask, text: "", choice: "a" });
+    expect(map().nodes[0]).toMatchObject({ status: "succeeded", result: "a", summary: "Plan A" });
+    expect(map().nodes[0]!.options).toBeUndefined();
+    expect(wait().replies).toEqual([{ kind: "approve", node: "ok", question: "Which?", text: "Plan A", choice: "a" }]);
+  });
+
   it("needs a reason to reject, and sends it back with the reason", async () => {
     const ask = await start(true);
     expect(() => replyAsUser(store, plan(), { kind: "reject", node: "ok", ask, text: " " })).toThrow(/say why/);

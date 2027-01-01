@@ -41,6 +41,7 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
                [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--env-inputs NAME]... [--fingerprint exit] [--replace]
+               [--option "..."]... [--recommend n]   with --approve: the choices the user picks from, and the one you suggest (1 = first)
   msh rm <id>...               remove nodes (a running one is stopped)
   msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
   msh budget [--usd n] [--runs n] [--clear]   show or set the cap on headless agent runs (cost, count)
@@ -68,6 +69,7 @@ Run
                                --next (a worker the lead started with --more): then get the next ready node; waits up to 60s for one
   msh fail <id> --claim <token> [--reason s | --file f]
   msh approve <id> --ask <ask id> --answer "..." | --file f   record that the user approved (msh status prints the exact command)
+                               --option "<choice>" when it asks the user to pick one: the choice becomes the node's result, for when
   msh reject <id> --ask <ask id> --reason "..." | --file f    record that the user did not; with fixes, that node runs again with the reason
   msh ask lead|user|<step> "question" --claim <token> [--wait [--timeout 90] | --hand-back]   (a worker) ask while working on a step
                                [--context "..."] [--option "..."]... [--recommend <n>]   what the answer depends on, the choices, and the one you suggest (1 = first)

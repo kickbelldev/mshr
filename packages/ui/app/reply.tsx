@@ -80,15 +80,18 @@ export function ForYou({ data, onOpen, focus }: { data: MapData; onOpen: (id: st
   );
 }
 
+/** 물음에 쓰던 것 하나. */
+function useDraft(key: string) {
+  const { drafts } = useReplies();
+  const [value, setValue] = useState(drafts.get(key) ?? "");
+  return [value, (next: string) => { drafts.set(key, next); setValue(next); }] as const;
+}
+
 function useSend(key: string) {
   const { onReply, drafts, setNote } = useReplies();
-  const [text, setText] = useState(drafts.get(key) ?? "");
+  const [text, write] = useDraft(key);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
-  const write = (value: string) => {
-    drafts.set(key, value);
-    setText(value);
-  };
   const send = async (reply: MapReply) => {
     if (sending) return;
     setSending(true);
@@ -149,6 +152,22 @@ export function picksOf(options: string[]): string[] {
   return new Set(plain).size === options.length && plain.every(Boolean) ? plain : options;
 }
 
+/** 고를 안들. 에이전트의 질문과 승인 물음이 같은 모양으로 보인다. */
+function Options({ label, texts, recommended, picked, onPick }: { label: string; texts: string[]; recommended: number; picked: (i: number) => boolean; onPick: (i: number) => void }) {
+  return (
+    <div class="mm-options" role="group" aria-label={label}>
+      {texts.map((text, i) => (
+        <div key={text} class="mm-option">
+          <Figures text={text} />
+          <button type="button" aria-pressed={picked(i)} onClick={() => onPick(i)}>
+            <Markdown text={text} label />{i === recommended && <small><Icon name="star" size={12} />{say("Recommended")}</small>}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function AnswerBox({ message: m, data, onOpen }: { message: MapMessage; data: MapData; onOpen: (id: string) => void }) {
   const { text, write, sending, error, send } = useSend(m.id);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -157,16 +176,8 @@ export function AnswerBox({ message: m, data, onOpen }: { message: MapMessage; d
   const submit = () => { if (text.trim()) void send({ kind: "answer", message: m.id, text }); };
   return (
     <form class="mm-reply" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      {m.options && <div class="mm-options" role="group" aria-label={say("Suggested answers")}>
-        {m.options.map((option, i) => (
-          <div key={option} class="mm-option">
-            <Figures text={option} />
-            <button type="button" aria-pressed={text === picks[i]} onClick={() => { write(picks[i]!); box.current?.focus(); }}>
-              <Markdown text={option} label />{i === m.recommended && <small><Icon name="star" size={12} />{say("Recommended")}</small>}
-            </button>
-          </div>
-        ))}
-      </div>}
+      {m.options && <Options label={say("Suggested answers")} texts={m.options} recommended={m.recommended ?? -1}
+        picked={(i) => text === picks[i]} onPick={(i) => { write(picks[i]!); box.current?.focus(); }} />}
       {node && <StepContext node={node} message={m} data={data} onOpen={onOpen} />}
       <Text box={box} value={text} onInput={write} onSubmit={submit} placeholder={say("Answer, or ask something back")} />
       <div class="mm-reply-actions">
@@ -180,6 +191,9 @@ export function AnswerBox({ message: m, data, onOpen }: { message: MapMessage; d
 export function ApprovalBox({ node: n, data, onOpen }: { node: MapNode; data: MapData; onOpen: (id: string) => void }) {
   const { text, write, sending, error, send } = useSend(n.ask!);
   const [missing, setMissing] = useState(false);
+  // 고른 안은 쓰는 글과 따로 둔다: 뒤의 작업이 읽는 값이라 글에 섞이면 안 된다.
+  const [choice, choose] = useDraft(`${n.ask!}/choice`);
+  const { options } = n;
   const box = useRef<HTMLTextAreaElement>(null);
   const answer = (kind: "approve" | "reject") => {
     // 거절한 이유는 다시 할 작업에 그대로 전해진다.
@@ -187,16 +201,18 @@ export function ApprovalBox({ node: n, data, onOpen }: { node: MapNode; data: Ma
       setMissing(true);
       return box.current?.focus();
     }
-    void send({ kind, node: n.id, ask: n.ask!, text });
+    void send({ kind, node: n.id, ask: n.ask!, text, ...(kind === "approve" && options ? { choice } : {}) });
   };
   return (
     <form class="mm-reply" onSubmit={(e) => e.preventDefault()}>
       <Results node={n} data={data} onOpen={onOpen} />
+      {options && <Options label={say("Choose one")} texts={options.map((option) => option.text)} recommended={options.findIndex((option) => option.value === n.recommend)}
+        picked={(i) => options[i]!.value === choice} onPick={(i) => choose(options[i]!.value)} />}
       <Text box={box} value={text} onInput={(value) => { setMissing(false); write(value); }} placeholder={say("Comment")} />
       <div class="mm-reply-actions">
         {(error || missing) && <p class="mm-reply-error" role="alert">{error ?? say("Say what should change, then reject.")}</p>}
         <button type="button" class="mm-btn" disabled={sending} onClick={() => answer("reject")}>{say("Reject")}</button>
-        <button type="button" class="mm-btn primary" disabled={sending} onClick={() => answer("approve")}>{sending ? say("Sending…") : say("Approve")}</button>
+        <button type="button" class="mm-btn primary" disabled={sending || (!!options && !choice)} onClick={() => answer("approve")}>{sending ? say("Sending…") : say("Approve")}</button>
       </div>
     </form>
   );

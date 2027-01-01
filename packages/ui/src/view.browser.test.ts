@@ -1219,9 +1219,9 @@ describe("shared task titles", () => {
       const asking: MapData = { ...swarm, planId: "p", nodes: [...swarm.nodes, node("up", [], { summary: "Built v2" }), node("ok", ["up"], { kind: "approval", text: "Publish?", status: "ready", ask: "ask-1", segments: [] })],
         messages: [...swarm.messages!.slice(0, 2), { ...swarm.messages![2]!, context: "The build is ready.", options: ["Today", "Tomorrow"], recommended: 1 }] };
       /** reply: 서버의 답. 보낸 답은 window.sent에 쌓인다. */
-      async function answering(width: number, height: number, reply: object = { ok: true, note: "Sent." }) {
+      async function answering(width: number, height: number, reply: object = { ok: true, note: "Sent." }, data = asking) {
         const page = await browser.newPage({ viewport: { width, height } });
-        await page.setContent(renderMapHtml(asking).replace(".textContent));</script>", `.textContent), window.controls = { onReply: async (r) => { (window.sent ??= []).push(r); return ${JSON.stringify(reply)}; } });</script>`));
+        await page.setContent(renderMapHtml(data).replace(".textContent));</script>", `.textContent), window.controls = { onReply: async (r) => { (window.sent ??= []).push(r); return ${JSON.stringify(reply)}; } });</script>`));
         return page;
       }
       const sent = (page: Page) => page.evaluate(() => (window as unknown as { sent?: object[] }).sent ?? []);
@@ -1252,6 +1252,24 @@ describe("shared task titles", () => {
         await item.locator("textarea").fill("not yet");
         await item.getByRole("button", { name: "Reject" }).click();
         expect(await sent(page)).toEqual([{ kind: "reject", node: "ok", ask: "ask-1", text: "not yet" }]);
+        await page.close();
+      });
+
+      it("approves only with a choice, and sends it apart from the comment", async () => {
+        const page = await answering(1200, 900, undefined, {
+          ...asking, nodes: asking.nodes.map((n) => (n.id === "ok" ? { ...n, text: "Which?", options: [{ value: "side", text: "**Sidebar** on the left" }, { value: "tabs", text: "Tabs on top" }], recommend: "tabs" } : n)),
+        });
+        const item = page.locator('.mm-for-you [data-for="ok"]');
+        const approve = item.getByRole("button", { name: "Approve" });
+        expect(await approve.isDisabled()).toBe(true);
+        expect(await item.getByRole("button", { name: /Recommended/ }).innerText()).toContain("Tabs on top");
+        await item.getByRole("button", { name: "Sidebar on the left" }).click();
+        await page.locator('[data-node="ok"]').click();
+        expect(await page.locator(".mm-detail-approval").getByRole("button", { name: "Sidebar on the left" }).getAttribute("aria-pressed")).toBe("true");
+        await page.keyboard.press("Escape");
+        await item.locator("textarea").fill("but narrow");
+        await approve.click();
+        expect(await sent(page)).toEqual([{ kind: "approve", node: "ok", ask: "ask-1", text: "but narrow", choice: "side" }]);
         await page.close();
       });
 

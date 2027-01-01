@@ -1,6 +1,6 @@
 import { mshCommand, type NodeSpec, type PatchOp } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
-import type { parseCli } from "./argv.js";
+import { recommendedIndex, type parseCli } from "./argv.js";
 import { list, needId, readInput, UsageError } from "./input.js";
 
 export function editOps(command: string, rest: string[], values: ReturnType<typeof parseCli>["values"]): PatchOp[] {
@@ -11,6 +11,8 @@ export function editOps(command: string, rest: string[], values: ReturnType<type
     if (values.run !== undefined) node.run = values.run;
     if (values.agent !== undefined) node.agent = values.agent;
     if (values.approve !== undefined) node.approve = values.approve;
+    if (values.option !== undefined) node.options = values.option;
+    if (values.recommend !== undefined) node.recommend = values.option![recommendedIndex(values)!];
     if (values.needs !== undefined) node.needs = list(values.needs);
     if (values.inputs !== undefined) node.inputs = values.inputs;
     if (values.outputs !== undefined) node.outputs = values.outputs;
