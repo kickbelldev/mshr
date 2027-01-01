@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { planWarnings } from "./graph.js";
+import { handEdits } from "./hand-edits.js";
 import { hashOutputs, inputPaths } from "./hash.js";
 import { deriveState } from "./state.js";
 import type { Store } from "./store.js";
@@ -51,9 +52,13 @@ export function diagnoseGraph(store: Store) {
     const ns = state.nodes.get(id);
     if (node.outputs && ns && (ns.status === "succeeded" || ns.status === "cached")) {
       const actual = hashOutputs(store.root, node.outputs);
-      const previous = ns.key && store.cacheGet(ns.key)?.outputs;
-      if (!actual || (previous && previous !== actual)) {
-        warnings.push({ code: "output-drift", node: id, message: actual ? "declared outputs changed since success" : "declared outputs are missing" });
+      const made = ns.key ? store.cacheGet(ns.key) : null;
+      const edits = made && handEdits(store, id, node, ns.key!, made);
+      // 이미 받아들인 수정은 달라진 것이 아니다.
+      const drifted = made?.outputs !== undefined && made.outputs !== actual && edits?.outputHash !== ns.outputHash;
+      if (!actual || drifted) {
+        const message = !actual ? "declared outputs are missing" : edits ? "declared outputs were edited since success; the next run keeps the edits" : "declared outputs changed since success";
+        warnings.push({ code: "output-drift", node: id, message });
       }
     }
   }

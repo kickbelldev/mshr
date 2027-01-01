@@ -25,7 +25,11 @@ export function inputPaths(root: string, patterns: string[]): string[] {
 
 /** outputs glob에 걸리는 파일 전체의 해시. 걸리는 파일이 없으면 null. */
 export function hashOutputs(root: string, patterns: string[]): string | null {
-  const files = hashInputs(root, patterns);
+  return outputsHash(hashInputs(root, patterns));
+}
+
+/** 산출물 목록([경로, 내용 해시])의 해시. 비었으면 null. */
+export function outputsHash(files: [string, string][]): string | null {
   return files.length === 0 ? null : sha256(JSON.stringify(files));
 }
 
@@ -63,6 +67,8 @@ export interface KeyMaterial {
   /** envInputs에 적은 변수와 값의 해시 (없는 변수는 null). */
   envInputs?: [string, string | null][];
   deps: [string, string][];
+  /** inputs 없는 run 노드가 다른 run 노드를 거쳐 따르는 승인과 그 답 (approval-scope.ts). 바로 기다리는 승인은 deps에 있다. */
+  approvals?: [string, string][];
   /** 승인 노드는 위쪽 노드가 inputs와 outputs에 적은 파일도 함께 담는다 (approval.ts). */
   inputs: [string, string][];
   /** 승인 노드: 위쪽 노드마다 그 파일들의 해시. 어느 노드를 다시 확인할지 정한다. */

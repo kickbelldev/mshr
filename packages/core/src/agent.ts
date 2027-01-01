@@ -6,9 +6,9 @@ import { assertPlan } from "./plan.js";
 import { mshCommand } from "./commands.js";
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { skillsAt } from "./explain.js";
+import { editsAt, skillsAt } from "./explain.js";
 import { decide, finishable, held, Refusal, transition } from "./assign.js";
-import { hashOutputs, sha256, workFingerprint } from "./hash.js";
+import { hashInputs, hashOutputs, outputsHash, sha256, workFingerprint } from "./hash.js";
 import { detectTouched, snapshotClaim } from "./boundary.js";
 import { currentSession, loadMembers, memberWorkspace, type Caller, type MemberInfo, type SessionRef } from "./session.js";
 import { addNote } from "./notes.js";
@@ -34,6 +34,8 @@ export interface AgentTask {
   result?: string;
   /** msh rerun --note로 받은 피드백. */
   note?: string;
+  /** 지난번에 끝낸 뒤 고쳐진 산출물. 이 내용을 지키면서 고친다 (hand-edits.ts). */
+  edited?: string[];
   team?: string;
   role?: string;
   /** 팀이 책임지는 파일. */
@@ -153,6 +155,7 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
   const messages = briefing(state, id);
   const earlierWorker = state.strayWorkers.get(id);
   const shared = store && upper.shared(store)?.dir;
+  const edited = store ? editsAt(store, id, node, state.nodes.get(id)?.key) : [];
   const skills = store ? taskSkills(store, skillsAt(store, id, node, state.nodes.get(id)?.key)) : [];
   {
     return {
@@ -161,6 +164,7 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
       planId: state.planId,
       instruction: node.agent ?? "",
       note: state.nodes.get(id)?.note,
+      ...(edited.length ? { edited } : {}),
       ...(messages.length ? { messages } : {}),
       ...(node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {}),
       ...(node.role ? { role: node.role } : {}),
@@ -350,7 +354,8 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     }
     const ns = deriveState(store.events()).nodes.get(id)!;
     // 선언한 산출물이 없으면 받지 않는다. 있으면 그 내용이 출력 해시에 들어간다 (반영 뒤의 본 트리 기준).
-    const outputs = node.outputs ? hashOutputs(store.root, node.outputs) : undefined;
+    const made = node.outputs && hashInputs(store.root, node.outputs);
+    const outputs = made && outputsHash(made);
     if (outputs === null) throw missing();
     const work = workFingerprint(store.root, node, id);
     const outputHash = sha256(`${original}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${outputs ? `\noutputs ${outputs}` : ""}${work ? `\nwork ${work}` : ""}`);
@@ -359,7 +364,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     const withResult = opts.result !== undefined ? { result: opts.result } : {};
     // 캐시는 내용 주소라 finish 전에 써도 무해하다.
     if (ns.key && reviewKeyMatches(store, state, id, ns.key, !!ns0.claimWorkspace)) {
-      store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(outputs ? { outputs } : {}) }, logPath);
+      store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(outputs ? { outputs, files: made } : {}) }, logPath);
     }
     if (takingOver) transition(store, { type: "takeover", id, token, planId: opts.planId! });
     transition(store, { type: "finish", id, token, outputHash, summary, ...withResult, ...(opts.next ? { next: true } : {}) });

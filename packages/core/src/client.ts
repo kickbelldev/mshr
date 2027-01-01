@@ -292,6 +292,7 @@ function clientTask(store: Store, task: AgentTask, leadSleeps: boolean, more: nu
     upstream: task.upstream,
     upstreamPath,
     note: task.note,
+    edited: task.edited,
     messages: task.messages,
     skills: task.skills,
     shared: upper.shared(store)?.brief,

@@ -291,7 +291,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Globs of the files that affect the result. A run node is cached only if it has `inputs`; use `[]` if it depends only on its `needs`."
+          "description": "Globs of the files that affect the result. A run node is cached only if it has `inputs` or follows an approval; use `[]` if it depends only on its `needs`."
         },
         "outputs": {
           "type": "array",

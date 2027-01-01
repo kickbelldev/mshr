@@ -1,5 +1,5 @@
 import { inHeadlessRun } from "./input.js";
-import { budgetUse, describeBudget, finishCommands, headlineOf, holderOf, LEAD, USER, leadMessages, mshCommand, waitsOn, type Inbox, type InboxItem, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, skillLines, stopEarlierWorker, stoppedByUser, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent, type UserReplyNews } from "@mshr/core";
+import { budgetUse, describeBudget, editedNote, finishCommands, headlineOf, holderOf, LEAD, USER, leadMessages, mshCommand, waitsOn, type Inbox, type InboxItem, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, skillLines, stopEarlierWorker, stoppedByUser, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent, type UserReplyNews } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -194,6 +194,7 @@ export function renderTask(task: AgentTask, status?: { status: NodeStatus; claim
   if (task.team) lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
   if (task.earlierWorker) lines.push(`stop first: ${stopEarlierWorker(task.earlierWorker)}`);
   if (task.note) lines.push(`feedback on a previous attempt: ${task.note}`);
+  if (task.edited) lines.push(`files edited since this step last finished: ${editedNote(task.edited)}`);
   if (task.messages) lines.push("messages about this step:", ...task.messages.flatMap((m) => m.split("\n").map((l) => `  ${l}`)));
   if (task.skills?.length) lines.push("skills for this step:", ...skillLines(task.skills).map((l) => `  ${l}`));
   if (task.shared) lines.push(`what this project shares: ${task.shared} (${mshCommand("context")} says how to use it)`);
