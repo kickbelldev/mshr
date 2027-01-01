@@ -171,6 +171,11 @@ describe("planWarnings", () => {
   });
 });
 
+it("says at once that files in msh's own folder are not seen, instead of failing when the node ends", () => {
+  expect(validateGraph({ version: 1, nodes: { a: { agent: "x", outputs: ["out.md", ".mshr/work/a.json"] } } })).toEqual([{ node: "a", message: expect.stringMatching(/has \.mshr\/work\/a\.json, but msh does not look/) }]);
+  expect(planWarnings({ version: 1, nodes: { a: { run: "true", inputs: ["./.mshr/work/a.json"] } } })).toEqual([{ node: "a", message: expect.stringMatching(/does not look at files under \.mshr/) }]);
+});
+
 it("validates runner commands and concurrency before scheduling", () => {
   for (const max of [0, -1, 1.5]) {
     expect(validateGraph({ version: 1, nodes: {}, runners: { fake: { command: "echo ok", max } } })[0]?.message).toMatch(/fake.*max/);

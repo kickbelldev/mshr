@@ -17739,6 +17739,8 @@ function validateGraph(graph) {
     }
     if (node2.outputs !== void 0 && !(Array.isArray(node2.outputs) && node2.outputs.length > 0 && node2.outputs.every((o) => typeof o === "string")))
       errors.push({ node: id, message: "`outputs` must be a non-empty list of file globs (relative to the project root)" });
+    else if (node2.outputs?.some(inState))
+      errors.push({ node: id, message: `\`outputs\` has ${node2.outputs.filter(inState).join(", ")}, but msh does not look at files under .mshr/, so this node would fail. Put the file elsewhere, or hand the data to later nodes with \`result\`` });
     if (node2.envInputs !== void 0 && !(Array.isArray(node2.envInputs) && node2.envInputs.every((n) => typeof n === "string" && /^[^=\0]+$/.test(n))))
       errors.push({ node: id, message: "`envInputs` must be a list of environment variable names, without values" });
     if (node2.optional !== void 0 && typeof node2.optional !== "boolean")
@@ -18051,6 +18053,7 @@ Look at the files it changed (git diff). If it is acceptable, finish with a shor
   }
   return { ...graph, nodes };
 }
+var inState = (glob) => /^(\.\/)?\.mshr\//.test(glob);
 var FILE_RE = /[\w.-]+\/[\w./-]*\.\w+|\b[\w-]+\.(?:ts|js|mjs|py|md|json|yaml|go|rs)\b/g;
 function filesToChange(text4) {
   const out = /* @__PURE__ */ new Set();
@@ -18193,6 +18196,11 @@ function planWarnings(graph) {
     out.push({ message: `if ${fewOf(stuck.map((c) => c.id))} fail${stuck.length > 1 ? "" : "s"}, the run stops there until you send the work back; where the agent node before it can act on the output, add \`fixes\` to send it back right away (on ${stuck[0].id}, fixes: ${stuck[0].after[0]})` });
   for (const ids of sharedCommands(graph)) {
     out.push({ node: ids[0], message: `${ids.length > 1 ? `${fewOf(ids)} run the same command after different agent nodes` : "every item runs the same command"}, so a check can fail on another item's unfinished work; make each one check only its own item, and run the whole suite once after them` });
+  }
+  for (const [id, node2] of Object.entries(nodes)) {
+    const unseen = (node2.inputs ?? []).filter(inState);
+    if (unseen.length > 0)
+      out.push({ node: id, message: `inputs has ${unseen.join(", ")}, but msh does not look at files under .mshr/, so a change there will not rerun this node. Put ${unseen.length > 1 ? "them" : "it"} elsewhere, or hand the data over with \`result\`` });
   }
   for (const [id, node2] of agents) {
     if (isDynamicEach(node2.each))
