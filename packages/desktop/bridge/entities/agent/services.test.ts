@@ -43,6 +43,7 @@ console.log(JSON.stringify([["figma", fs.existsSync(at("in-figma")) ? "oauth" : 
   services = new Services(Promise.resolve({ PATH: [dir, process.env.PATH].join(delimiter) }));
 });
 afterEach(() => {
+  services.stop();
   vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -108,5 +109,5 @@ it("knows nothing when the agent does not answer or does not know the question",
 
 it("gives Claude a terminal in the way of each system", () => {
   expect(loginCommand("claude", "it's", "linux")).toEqual(["script", ["-qec", `'claude' 'mcp' 'login' '--' 'it'\\''s'`, "/dev/null"]]);
-  expect(loginCommand("claude", "it's", "darwin")).toEqual(["script", ["-q", "/dev/null", "claude", "mcp", "login", "--", "it's"]]);
+  expect(loginCommand("claude", "it's", "darwin")).toEqual(["/bin/bash", ["-c", expect.any(String), "bash", "script", "-q", "/dev/null", "claude", "mcp", "login", "--", "it's"]]);
 });

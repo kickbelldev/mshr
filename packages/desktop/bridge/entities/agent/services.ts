@@ -84,11 +84,17 @@ function codexServices(env: Env): Promise<Service[] | undefined> {
 const ASK: Record<AgentName, (env: Env) => Promise<Service[] | undefined>> = { claude: claudeServices, codex: codexServices };
 
 const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
+/**
+ * macOS의 script는 표준 입력이 소켓이면 시작하지 못하는데, Node가 주는 pipe가 소켓이다. 이름 있는 파이프도 macOS에서는 소켓이라 cat으로 잇는다.
+ * bash가 script로 바뀌므로 종료 코드와 취소는 그대로다. script가 끝나면 Node가 소켓을 닫고 cat도 끝난다.
+ */
+const ON_A_PIPE = 'exec "$@" < <(exec cat 2>/dev/null)';
 /** 브라우저를 여는 것과 돌아온 답을 받는 것은 에이전트가 한다. claude는 터미널에서 부를 때만 그렇게 하므로 script로 터미널을 준다. */
 export function loginCommand(agent: AgentName, id: string, platform = process.platform): [program: string, args: string[]] {
   const login = [agent, "mcp", "login", "--", id];
   if (agent !== "claude") return [agent, login.slice(1)];
-  return ["script", platform === "linux" ? ["-qec", login.map(quoted).join(" "), "/dev/null"] : ["-q", "/dev/null", ...login]];
+  if (platform === "linux") return ["script", ["-qec", login.map(quoted).join(" "), "/dev/null"]];
+  return ["/bin/bash", ["-c", ON_A_PIPE, "bash", "script", "-q", "/dev/null", ...login]];
 }
 
 /** 백본에 하나뿐이고 창들이 함께 본다. 창을 닫아도 하던 로그인은 이어진다. */
