@@ -1,8 +1,9 @@
 import { approvalsFor } from "./approval-scope.js";
+import { descendants } from "./graph.js";
 import { keyMaterial, keyOf, outputsHash, type FileHashes, type KeyMaterial } from "./hash.js";
 import { handEdits, withEdits, type HandEdits } from "./hand-edits.js";
 import { listFiles, readKeyRecord } from "./key-record.js";
-import { acceptsEdits, lastSucceeded, overwritten, withoutLater } from "./later-edits.js";
+import { acceptsEdits, atWork, changedByAgents, lastSucceeded, overwritten, withoutLater } from "./later-edits.js";
 import { overAge } from "./max-age.js";
 import { planOps, unappliedPlanHash } from "./planner.js";
 import { resultProblem } from "./result-spec.js";
@@ -58,7 +59,7 @@ function currentKey(store: Store, state: GraphState, id: string, runner: Resolve
   const given = node.inputs === undefined ? approvalsFor(state, id) : { direct: [], through: [] };
   const material: KeyMaterial = given.through.length > 0 ? { ...base, approvals: given.through } : base;
   // 에이전트가 읽고 고치는 파일: 자기나 아래 노드가 고친 것은 다시 할 까닭이 아니다. 명령은 검사일 수 있어 늘 지금 내용을 본다.
-  if (node.agent !== undefined && node.reviewOf === undefined && node.inputs?.length) material.inputs = withoutLater(store, graph, id, node.inputs, { self: true });
+  if (node.agent !== undefined && node.reviewOf === undefined && node.inputs?.length) material.inputs = withoutLater(store, graph, id, node.inputs, { inputs: true, working: atWork(state) });
   return { isolated, material, key: keyOf(material), approved: given.direct.length + given.through.length > 0 };
 }
 
@@ -76,22 +77,32 @@ function stands(store: Store, state: GraphState, id: string): boolean {
 }
 
 /**
- * 이 노드가 낸 산출물의 지금 내용. 아래 노드가 고친 것은 고치기 전으로 본다 (later-edits.ts).
- * 명령은 같은 파일을 다시 만들 수 있으므로, 고친 쪽이 어차피 다시 돌 때는 되돌려 보지 않는다: 깨끗한 파일에서 다시 고친다.
+ * key의 결과 entry가 낸 산출물의 지금 내용(left)과, 그 가운데 이 노드의 결과로 받아들일 수정(edits).
+ * 아래 노드가 고친 것은 고치기 전으로 본다 (later-edits.ts).
+ *
+ * 명령이 만든 파일은 다시 만들면 된다. 그래서 고친 쪽이 어차피 다시 돌 때는 되돌려 보지 않아, 깨끗한 파일에서 다시 고치게 한다.
+ * 그 파일에 기록되지 않은 수정(사람이 고친 것)이 섞였거나 지금 누가 고치고 있으면 다시 만들지 않는다: 지우면 되찾을 수 없다.
  */
-export function outputsLeft(store: Store, state: GraphState, id: string): FileHashes {
+export function outputsNow(store: Store, state: GraphState, id: string, key: string, entry: CacheEntry | null): { left: FileHashes; edits?: HandEdits } {
   const graph = state.graph!;
   const node = graph.nodes[id]!;
-  if (!node.outputs) return [];
+  if (!node.outputs) return { left: [] };
   const standing = new Map<string, boolean>();
   const isStanding = (by: string) => {
     if (!standing.has(by)) standing.set(by, stands(store, state, by));
     return standing.get(by)!;
   };
-  return withoutLater(store, graph, id, node.outputs, {
-    ...(node.run !== undefined ? { counts: isStanding } : {}),
-    answersFor: (by) => acceptsEdits(graph.nodes[by]!) && isStanding(by),
-  });
+  const working = atWork(state);
+  const left = withoutLater(store, graph, id, node.outputs, { working, answersFor: (by) => acceptsEdits(graph.nodes[by]!) && isStanding(by) });
+  if (!entry) return { left };
+  if (outputsHash(left) !== entry.outputs) {
+    const edits = handEdits(store, id, node, key, entry, left, changedByAgents(store, graph, id, working));
+    return { left, ...(edits ? { edits } : {}) };
+  }
+  const family = descendants(graph, [id]);
+  const recorded = () => outputsHash(withoutLater(store, graph, id, node.outputs!)) === entry.outputs;
+  if (node.run === undefined || working.some((by) => family.has(by)) || !recorded()) return { left };
+  return { left: withoutLater(store, graph, id, node.outputs, { counts: isStanding }) };
 }
 
 /**
@@ -126,8 +137,7 @@ export function cacheLookup(store: Store, state: GraphState, id: string, runner:
   if (aged && !state.inUse.has(key)) reuseIssue ??= aged;
   const lost = hit && !reuseIssue ? overwritten(store, graph, id, key) : undefined;
   if (lost) reuseIssue = `${lost.by} made ${listFiles(lost.files)} again, so what this step had changed in it is gone`;
-  const left = hit && !reuseIssue ? outputsLeft(store, state, id) : [];
-  const edits = hit && !reuseIssue ? handEdits(store, id, node, key, hit, left) : undefined;
+  const { left, edits } = hit && !reuseIssue ? outputsNow(store, state, id, key, hit) : { left: [] };
   if (hit && !reuseIssue) reuseIssue = cacheReuseIssue(graph, id, hit, left, edits);
   if (reuseIssue || !hit) return { key, material, forced, cacheable, approved, hit: null, reuseIssue };
   return { key, material, forced, cacheable, approved, hit: withEdits(hit, edits), ...(edits ? { edits } : {}), ...(aged ? { aged } : {}), reuseIssue };
