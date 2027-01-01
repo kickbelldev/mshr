@@ -1,7 +1,8 @@
-import { hashInputs, outputsHash, sha256 } from "./hash.js";
+import { outputsHash, sha256, type FileHashes } from "./hash.js";
+import { remadeSince, withoutLater } from "./later-edits.js";
 import { limitSummary } from "./summary-limit.js";
 import type { CacheEntry, Store } from "./store.js";
-import type { NodeSpec } from "./types.js";
+import type { GraphSpec, NodeSpec } from "./types.js";
 
 /**
  * agent 노드가 낸 산출물(outputs)을 그 뒤에 사람이나 다른 작업이 고친 것.
@@ -46,10 +47,9 @@ export function withEdits(entry: CacheEntry, edits: HandEdits | undefined): Cach
   return { ...entry, outputHash, summary, outputs };
 }
 
-/** 캐시된 결과 entry를 낸 뒤 고친 산출물. 고친 것이 없거나, 만든 파일이 없어졌거나, 이 결과의 파일인지 알 수 없으면 undefined. */
-export function handEdits(store: Store, id: string, node: NodeSpec, key: string, entry: CacheEntry): HandEdits | undefined {
+/** 캐시된 결과 entry를 낸 뒤 고친 산출물. now: 아래 노드가 고친 것을 뺀 지금 산출물 (cache-reuse.ts의 outputsLeft). 고친 것이 없거나, 만든 파일이 없어졌거나, 이 결과의 파일인지 알 수 없으면 undefined. */
+export function handEdits(store: Store, id: string, node: NodeSpec, key: string, entry: CacheEntry, now: FileHashes): HandEdits | undefined {
   if (node.agent === undefined || !node.outputs || !entry.outputs) return undefined;
-  const now = hashInputs(store.root, node.outputs);
   const outputs = outputsHash(now);
   if (outputs === null || outputs === entry.outputs) return undefined;
   if (entry.files) {
@@ -70,10 +70,13 @@ export function handEdits(store: Store, id: string, node: NodeSpec, key: string,
  * 다시 돌릴 agent 노드에게 알릴, 지난번에 끝낸 뒤 고쳐진 산출물.
  * 끝낸 뒤에 이미 다시 시작한 적이 있으면 undefined: 무엇이 고친 것이고 무엇이 그 시도가 쓴 것인지 더는 가릴 수 없다.
  */
-export function editedSince(store: Store, id: string, node: NodeSpec): string[] | undefined {
+export function editedSince(store: Store, graph: GraphSpec, id: string): string[] | undefined {
+  const node = graph.nodes[id]!;
   if (node.agent === undefined || !node.outputs) return [];
   const key = madeBy(store, id);
   if (key === undefined) return undefined;
   const made = store.cacheGet(key)?.files;
-  return made ? differing(made, hashInputs(store.root, node.outputs)) : [];
+  if (!made) return [];
+  const remade = remadeSince(store, graph, id);
+  return differing(made, withoutLater(store, graph, id, node.outputs)).filter((file) => !remade(file));
 }

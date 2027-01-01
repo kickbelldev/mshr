@@ -6,6 +6,7 @@ import { ancestors, descendants, nodeKind } from "./graph.js";
 import { hashNow, inputPaths, keyMaterial, sha256, type FileHashes, type KeyMaterial } from "./hash.js";
 import { differing } from "./input-watch.js";
 import { changedFiles } from "./key-record.js";
+import { beforeApproved, matcher } from "./later-edits.js";
 import { reviewedContents } from "./outdated.js";
 import { depOutputs, type Ask, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
@@ -42,14 +43,24 @@ export function approvalBasis(store: Store, state: GraphState, id: string): Appr
     if (!known.has(f)) known.set(f, hashNow(join(root, f)));
     return [f, known.get(f)!];
   });
-  const upstreamFiles = before.flatMap((dep): [string, string][] => {
+  const listed = before.flatMap((dep) => {
     const { inputs = [], outputs = [], reviewOf } = graph.nodes[dep]!;
     const reviewed = reviewOf === undefined ? [] : reviewedContents(store, state, dep).map(([f]) => f);
     if (state.nodes.get(dep)?.status === "skipped" || inputs.length + outputs.length + reviewed.length === 0) return [];
-    return [[dep, sha256(JSON.stringify(read([...new Set([...inputPaths(root, [...inputs, ...outputs]), ...reviewed])].sort())))]];
+    const globs = [...inputs, ...outputs];
+    const files = [...new Set([...inputPaths(root, globs), ...reviewed])];
+    read(files);
+    return [{ dep, globs, files }];
   });
-  const sorted = (): FileHashes => [...known].sort(([a], [b]) => (a < b ? -1 : 1));
-  const material: KeyMaterial = { ...own, inputs: sorted(), ...(upstreamFiles.length ? { upstreamFiles } : {}) };
+  // 사용자가 본 것은 승인받은 작업이 고치기 전의 내용이다. 그 작업이 고쳤다고 다시 묻지 않는다.
+  const seen = beforeApproved(store, graph, id, [...known], [...(graph.nodes[id]!.inputs ?? []), ...listed.flatMap(({ globs }) => globs)]);
+  const removed = [...seen.keys()].filter((f) => !known.has(f));
+  const upstreamFiles = listed.map(({ dep, globs, files }): [string, string] => {
+    const gone = removed.length && globs.length ? removed.filter(matcher(globs)) : [];
+    return [dep, sha256(JSON.stringify([...files, ...gone].filter((f) => seen.has(f)).sort().map((f) => [f, seen.get(f)])))];
+  });
+  const sorted = (files: Map<string, string>): FileHashes => [...files].sort(([a], [b]) => (a < b ? -1 : 1));
+  const material: KeyMaterial = { ...own, inputs: sorted(seen), ...(upstreamFiles.length ? { upstreamFiles } : {}) };
   // 위쪽이 이전 입력으로 되돌아가 옛 캐시를 쓴 경우: 실행은 없었지만 사용자가 본 것과 다르다.
   const upstream = before.map((dep) => {
     const ns = state.nodes.get(dep);
@@ -57,7 +68,7 @@ export function approvalBasis(store: Store, state: GraphState, id: string): Appr
   });
   // 명령이 읽을 파일은 승인한 일을 하는 동안 바뀔 수 있어 key에는 넣지 않고 files로만 견준다.
   read(commandFiles(root, graph, id));
-  return { key: sha256(JSON.stringify([material, upstream])), material, files: sorted() };
+  return { key: sha256(JSON.stringify([material, upstream])), material, files: sorted(known) };
 }
 
 /** 이 승인으로 하는 명령: run 노드만 거쳐 닿는 것. 사이에 agent 노드가 있으면 그 작업이 만든 것을 읽으므로 넣지 않는다. */
