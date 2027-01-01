@@ -1,6 +1,6 @@
 {
   "name": "@mshr/core",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Task graph engine behind msh: graph model, validation, patch operations, scheduler, content-hash cache, event log.",
   "keywords": [
     "ai-agent",
