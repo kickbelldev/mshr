@@ -15,7 +15,7 @@ import { answerMessage } from "./talk.js";
  */
 export type UserReply =
   | { kind: "answer"; message: string; text: string }
-  | { kind: "approve" | "reject"; node: string; ask: string; text: string };
+  | { kind: "approve" | "reject"; node: string; ask: string; text: string; /** 승인하며 고른 안의 값. 고를 안이 있는 물음이면 있어야 한다. */ choice?: string };
 
 /** plan: 사용자가 보고 있던 계획. reasked: 그사이 근거가 바뀌어 기록하지 않고 다시 묻는다. */
 export function replyAsUser(store: Store, plan: string, reply: UserReply): { reasked: boolean } {
@@ -24,9 +24,9 @@ export function replyAsUser(store: Store, plan: string, reply: UserReply): { rea
     if (state.planId !== plan) throw new Refusal("old-ask", "the plan was replaced. Nothing was recorded.");
     if (reply.kind !== "answer") {
       const approved = reply.kind === "approve";
-      const text = reply.text.trim() || (approved ? "Approved." : "");
-      if (!text) throw new Error("say why you reject it");
-      const { reasked } = answerApproval(store, reply.node, { ask: reply.ask, approved, text, via: "map" });
+      const text = reply.text.trim() || (approved && reply.choice === undefined ? "Approved." : "");
+      if (!text && !approved) throw new Error("say why you reject it");
+      const { reasked } = answerApproval(store, reply.node, { ask: reply.ask, approved, text, choice: reply.choice, via: "map" });
       return { reasked };
     }
     // 리드가 답할 질문에 사용자의 이름으로 끼어들지 않는다. 화면은 사용자에게 온 질문에만 답장 칸을 낸다.
@@ -44,6 +44,8 @@ export interface UserReplyNews {
   message?: string;
   question: string;
   text: string;
+  /** 승인하며 고른 안의 값. */
+  choice?: string;
 }
 
 /** events[start..]에서 현재 계획의 답. */
@@ -51,7 +53,7 @@ export function userReplies(state: GraphState, events: TimedEvent[], start: numb
   const from = events.length - eventsSincePlan(events).length;
   return events.slice(Math.max(start, from)).flatMap((e): UserReplyNews[] => {
     if (e.type === "finish" && e.via) {
-      return [{ kind: e.status === "succeeded" ? "approve" : "reject", node: e.id, question: state.graph?.nodes[e.id]?.approve ?? "", text: e.summary }];
+      return [{ kind: e.status === "succeeded" ? "approve" : "reject", node: e.id, question: state.graph?.nodes[e.id]?.approve ?? "", text: e.summary, ...(typeof e.result === "string" ? { choice: e.result } : {}) }];
     }
     if (e.type !== "answer" || !e.via) return [];
     const m = state.messages.find((x) => x.id === e.message);

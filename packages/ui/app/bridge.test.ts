@@ -203,6 +203,7 @@ describe("replyText", () => {
   it("puts the answer in the chat in the language of the screen", () => {
     const reply = { kind: "approve", node: "ship", ask: "a1", text: "" } as const;
     expect(replyText(reply, "Ship it?")).toBe('On the mshr map I approved "Ship it?".\n\nmshr already recorded this. If you lead this graph, continue with msh wait.');
+    expect(replyText({ ...reply, choice: "tabs", text: "smaller" }, "Which?")).toMatch(/^On the mshr map I picked "tabs" and approved "Which\?": smaller\n/);
     speak(BOOKS.ko, "ko");
     expect(replyText({ ...reply, text: "좋아요" }, "Ship it?")).toMatch(/^mshr 지도의 "Ship it\?"에 승인으로 답했어요: 좋아요\n\n.*msh wait/);
   });

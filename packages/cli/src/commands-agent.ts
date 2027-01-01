@@ -245,11 +245,12 @@ function recordAnswer(approved: boolean): CommandHandler {
     const text = (fileText() ?? (approved ? values.answer : values.reason))?.trim();
     const command = approved ? "approve" : "reject";
     if (!values.ask || !text) {
-      throw new UsageError(`usage: ${mshCommand(command)} <id> --ask <ask id> ${approved ? "--answer" : "--reason"} "<what the user said>"|--file f (${mshCommand("status")} prints the exact command)`);
+      throw new UsageError(`usage: ${mshCommand(command)} <id> --ask <ask id> ${approved ? '[--option "<the one they picked>"] --answer' : "--reason"} "<what the user said>"|--file f (${mshCommand("status")} prints the exact command)`);
     }
     if (process.env.MSHR_MEMBER || inHeadlessRun(store)) throw new UsageError(`only the lead records the user's answer; tell the lead what ${id} needs`);
+    if ((values.option?.length ?? 0) > (approved ? 1 : 0)) throw new UsageError(approved ? "--option takes the one choice the user picked" : "--option goes with msh approve. To reject every choice, say why in --reason");
     const plan = currentPlan(store.events())?.id;
-    const r = answerApproval(store, id, { ask: values.ask, approved, text });
+    const r = answerApproval(store, id, { ask: values.ask, approved, text, choice: values.option?.[0] });
     startWorker(store, plan);
     if (r.reasked) {
       const what = r.changed.length ? `files changed after the question was asked: ${listFiles(r.changed)}.` : "what it depends on changed after the question was asked.";
@@ -258,7 +259,7 @@ function recordAnswer(approved: boolean): CommandHandler {
       return 1;
     }
     const sent = r.sentBack.length ? ` sent back to ${r.sentBack.join(", ")} with the reason.` : "";
-    out(`${id} ${approved ? "approved" : "rejected"}.${sent} next: ${mshCommand("wait")}`, { ok: true, sentBack: r.sentBack });
+    out(`${id} ${approved ? "approved" : "rejected"}${values.option ? ` with ${JSON.stringify(values.option[0])}` : ""}.${sent} next: ${mshCommand("wait")}`, { ok: true, sentBack: r.sentBack });
     return 0;
   };
 }
