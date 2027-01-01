@@ -6,7 +6,7 @@ mshr ships the `plugin/` folder as a plugin for both Claude and Codex/ChatGPT, a
 
 | Contents | What it does | Used by |
 | --- | --- | --- |
-| `bin/msh`, `lib/msh.mjs` | msh, with packages/cli bundled into one file (needs only Node.js 24+; without Node.js, `bin/msh` says what to install). Claude Code puts `bin/` on PATH so it works right away. Claude and Codex/ChatGPT both start the MCP server with `bin/msh mcp` | All |
+| `bin/msh`, `lib/msh.mjs`, `lib/old-node.cjs` | msh, with packages/cli bundled into one file (needs only Node.js 24+; `bin/msh` says what to install if Node.js is missing, or if msh crashes on an older one). Claude Code puts `bin/` on PATH so it works right away. Claude and Codex/ChatGPT both start the MCP server with `bin/msh mcp` | All |
 | `lib/THIRD-PARTY-NOTICES.txt` | Licenses of the open source packages and logos bundled into `lib/msh.mjs`. Generated from what is actually bundled | All |
 | `skills/` | Instructions for running and delegating a graph (run-task-graph) and for inspecting an existing one (inspect-task-graph) | All |
 | `agents/mshr-step.md` | Subagent definition generated from `plugin.agents()` in `@mshr/claude-code` (`--subagent mshr:mshr-step`) | Claude Code |
@@ -24,7 +24,7 @@ Claude Code and Antigravity both read a plugin's `agents/*.md` as subagents, but
 | `mcp_config.json` | `node ${PLUGIN_ROOT}/lib/msh.mjs mcp` (with `command: "node"`, Antigravity uses its built-in Node) |
 | `agents/mshr-step{,-fast,-deep}.md` | `plugin.agents()` in `@mshr/antigravity`, the same content as `msh connect antigravity`. If the lead passes one of these names to `--subagent`, that definition and its model are used as they are |
 | `skills/` | The repository's two graph skills and their references |
-| `lib/msh.mjs`, `bin/msh`, `assets/icon.png` | Copies from `plugin/` (`MIRRORED` in `scripts/plugin-agents.mjs`) |
+| `lib/msh.mjs`, `bin/msh`, `lib/old-node.cjs`, `assets/icon.png` | Copies from `plugin/` (`MIRRORED` in `scripts/plugin-agents.mjs`) |
 
 To install it, run `agy plugin install ./plugin-antigravity`. You can check it first with `agy plugin validate ./plugin-antigravity --strict`. In the app, go to Customizations > Marketplace. `agy` 1.6.5 also installs directly from the address of the GitHub subfolder, as in the README. Don't give it the address of the whole repository: it then installs `plugin/`, which is for Claude, as well.
 

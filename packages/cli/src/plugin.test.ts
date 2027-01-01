@@ -69,6 +69,32 @@ describe("plugin folder", () => {
     }
   });
 
+  it("names the Node.js to install when msh crashes on an older one, and stays out of the way otherwise", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mshr-old-node-"));
+    try {
+      const file = (name: string, text: string) => (writeFileSync(join(dir, name), text), join(dir, name));
+      const broken = file("broken.mjs", 'import { notInThisNode } from "node:os";');
+      const pipe = file("pipe.mjs", 'throw Object.assign(new Error("write EPIPE"), { syscall: "write" });');
+      const fine = file("fine.mjs", 'console.log("ok");');
+      const run = (node: string, script: string) => {
+        const pretend = file("pretend.cjs", `Object.defineProperty(process.versions, "node", { value: "${node}" });`);
+        return spawnSync(process.execPath, ["-r", pretend, "-r", fileURLToPath(new URL("plugin/lib/old-node.cjs", root)), script], { encoding: "utf8" });
+      };
+      const old = run("16.20.2", broken);
+      expect(old).toMatchObject({ status: 1, stdout: "" });
+      expect(old.stderr).toContain("msh needs Node.js 24 or later");
+      expect(old.stderr).toContain("https://nodejs.org/en/download");
+      expect(old.stderr).toContain("notInThisNode");
+      expect(run("22.11.0", fine)).toMatchObject({ status: 0, stdout: "ok\n", stderr: "" });
+      for (const other of [run("22.11.0", pipe), run("24.0.0", broken)]) {
+        expect(other.status).toBe(1);
+        expect(other.stderr).not.toContain("msh needs Node.js");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("ships the licenses of everything bundled into msh, the map screen included", () => {
     const notices = read("plugin/lib/THIRD-PARTY-NOTICES.txt");
     const names = [...notices.matchAll(/^=+\n(.+?)(?: [\d.]+)? \((.+)\)$/gm)].map((m) => `${m[1]} ${m[2]}`);

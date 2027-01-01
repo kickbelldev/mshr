@@ -10,4 +10,4 @@ if ! command -v node >/dev/null 2>&1; then
   exit 127
 fi
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-exec node "$DIR/lib/msh.mjs" "$@"
+exec node -r "$DIR/lib/old-node.cjs" "$DIR/lib/msh.mjs" "$@"
