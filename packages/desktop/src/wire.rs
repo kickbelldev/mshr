@@ -15,6 +15,7 @@ use crate::{
         projects::wire::{Folder, Project},
         results::wire::{Changes, Sheet},
         schedules::wire::{AllSchedules, Booked, Timing},
+        services::wire::Group as Services,
         settings::wire::AllSettings,
         skills::wire::{Gathering, Reading, Shelf, Shelved},
         talk::wire::{Agent, Join, Request, Started, Weighed},
@@ -117,6 +118,8 @@ pub enum Output {
     Replaced(()),
     Timing(Timing),
     Booked(Booked),
+    /// 에이전트마다 이어 둔 서비스. 설정에서 처음 열 때부터 온다.
+    Services(Vec<Services>),
 }
 
 /// 앱이 백본에 보내는 한 줄.

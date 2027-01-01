@@ -5,6 +5,7 @@
 import { listProjects, listWorks, placeOfWork, type Project, type Work } from "@mshr/project";
 import { MAP_RUNS_TOOL, type MapResult, type RunItem } from "../../ui/src/contract.js";
 import { Agents } from "./entities/agent/installed.js";
+import { Services } from "./entities/agent/services.js";
 import { WORKS_MAX, type Lead, type Leads } from "./entities/lead/leads.js";
 import { Clashes } from "./entities/work/clashes.js";
 import { runOf } from "./entities/work/place.js";
@@ -19,6 +20,7 @@ export class Backbone {
   readonly clashes = new Clashes();
   /** 창을 새로 열 때마다 다시 묻지 않게 여기에 둔다. */
   readonly agents: Agents;
+  readonly services: Services;
   /** 방금 끝난 일에 할 것. main.ts가 잇는다. */
   finished: (id: string) => Promise<void> = async () => {};
   /** 목록을 새로 읽었다. 사용자를 부를 일이 생겼는지 본다. main.ts가 잇는다. */
@@ -27,6 +29,7 @@ export class Backbone {
   /** call: msh mcp의 도구 하나를 부른다. */
   constructor(readonly crew: Leads, readonly login: Login, readonly call: (name: string, args: object) => Promise<unknown>) {
     this.agents = new Agents(login.ready);
+    this.services = new Services(login.ready);
   }
 
   runOf = (lead: Lead) => runOf(this.runs, placeOfWork(lead));

@@ -107,11 +107,11 @@ async function round(): Promise<void> {
   going = true;
   resting = false;
   // 읽기 전에 이미 한가했어야, 읽은 것에 창이 마지막으로 시킨 일까지 들어 있다.
-  const idle = !desks.size && !backbone.crew.busy;
+  const idle = !desks.size && !backbone.crew.busy && !backbone.services.busy;
   const tending = tend();
   await Promise.all([tending.catch(complain("could not read the work list")), ...[...desks].map((desk) => desk.follow(tending).catch(() => {}))]);
   going = false;
-  resting = idle && !desks.size && !backbone.isWorking;
+  resting = idle && !desks.size && !backbone.isWorking && !backbone.services.busy;
   if (resting) return rest();
   next(desks.size ? WATCHED : WORKING);
 }
@@ -128,6 +128,7 @@ async function leave(): Promise<void> {
   leaving = true;
   clearTimeout(timer);
   closeGate?.();
+  backbone.services.stop();
   for (const line of lines) line.end();
   const until = Date.now() + PATIENCE;
   // 창에 보낸 마지막 말이 나갈 틈도 준다.

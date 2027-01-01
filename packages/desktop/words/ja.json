@@ -534,7 +534,22 @@
     "Refuse": "断る",
     "Ask me again": "次からまた確認する",
     "Tools it may always use": "常に許可したツール",
-    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "このプロジェクトの作業は、これらのツールを確認なしで使います。外すと、次からまた確認します。"
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "このプロジェクトの作業は、これらのツールを確認なしで使います。外すと、次からまた確認します。",
+    "Connected services": "接続済みのサービス",
+    "What your agents are already connected to": "エージェントがすでに接続しているものです",
+    "Add a service in Claude Code or Codex and it shows up here. One that you added to a single folder does not.": "Claude Code か Codex でサービスを追加すると、ここにも表示されます。1 つのフォルダだけに追加したものは表示されません。",
+    "Connected": "接続済み",
+    "Added": "追加済み",
+    "Log in": "ログイン",
+    "Could not log in: {why}": "ログインできませんでした: {why}",
+    "Could not log in": "ログインできませんでした",
+    "Log in to use it": "使うにはログインが必要です",
+    "Waiting for you to log in in the browser": "ブラウザでのログインを待っています",
+    "Could not connect": "接続できませんでした",
+    "Turned off": "オフになっています",
+    "Asking which services are connected…": "接続済みのサービスを確認しています…",
+    "No services are connected.": "接続済みのサービスはありません。",
+    "Could not read the connected services.": "接続済みのサービスを読み取れませんでした。"
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} はリンクを含むか大きすぎるため、mshr は移動しません。自分で {home} に移動してください",

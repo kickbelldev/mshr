@@ -534,7 +534,22 @@
     "Refuse": "Refuser",
     "Ask me again": "Me redemander",
     "Tools it may always use": "Outils toujours autorisés",
-    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "Les travaux de ce projet utilisent ces outils connectés sans demander. Retirez-en un pour qu’on vous redemande."
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "Les travaux de ce projet utilisent ces outils connectés sans demander. Retirez-en un pour qu’on vous redemande.",
+    "Connected services": "Services connectés",
+    "What your agents are already connected to": "Ce à quoi vos agents sont déjà connectés",
+    "Add a service in Claude Code or Codex and it shows up here. One that you added to a single folder does not.": "Ajoutez un service dans Claude Code ou Codex et il apparaîtra ici. Ceux ajoutés à un seul dossier n’apparaissent pas.",
+    "Connected": "Connecté",
+    "Added": "Ajouté",
+    "Log in": "Se connecter",
+    "Could not log in: {why}": "Connexion impossible : {why}",
+    "Could not log in": "Connexion impossible",
+    "Log in to use it": "Connectez-vous pour l’utiliser",
+    "Waiting for you to log in in the browser": "En attente de votre connexion dans le navigateur",
+    "Could not connect": "Connexion au service impossible",
+    "Turned off": "Désactivé",
+    "Asking which services are connected…": "Recherche des services connectés…",
+    "No services are connected.": "Aucun service connecté.",
+    "Could not read the connected services.": "Impossible de lire les services connectés."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} contient des liens ou est trop volumineux, donc mshr ne le déplace pas. Déplacez-le vous-même vers {home}",

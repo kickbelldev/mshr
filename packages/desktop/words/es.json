@@ -534,7 +534,22 @@
     "Refuse": "Rechazar",
     "Ask me again": "Volver a preguntarme",
     "Tools it may always use": "Herramientas siempre permitidas",
-    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "Los trabajos de este proyecto usan estas herramientas conectadas sin preguntar. Quita una para que vuelvan a preguntarte."
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "Los trabajos de este proyecto usan estas herramientas conectadas sin preguntar. Quita una para que vuelvan a preguntarte.",
+    "Connected services": "Servicios conectados",
+    "What your agents are already connected to": "A qué están conectados ya tus agentes",
+    "Add a service in Claude Code or Codex and it shows up here. One that you added to a single folder does not.": "Añade un servicio en Claude Code o Codex y aparecerá aquí. Los que añadiste a una sola carpeta no aparecen.",
+    "Connected": "Conectado",
+    "Added": "Añadido",
+    "Log in": "Iniciar sesión",
+    "Could not log in: {why}": "No se pudo iniciar sesión: {why}",
+    "Could not log in": "No se pudo iniciar sesión",
+    "Log in to use it": "Inicia sesión para usarlo",
+    "Waiting for you to log in in the browser": "Esperando a que inicies sesión en el navegador",
+    "Could not connect": "No se pudo conectar",
+    "Turned off": "Desactivado",
+    "Asking which services are connected…": "Consultando qué servicios están conectados…",
+    "No services are connected.": "No hay servicios conectados.",
+    "Could not read the connected services.": "No se pudieron leer los servicios conectados."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} contiene enlaces o es demasiado grande, así que mshr no la mueve. Muévela tú a {home}",

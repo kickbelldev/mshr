@@ -17,6 +17,7 @@ use crate::{
         projects,
         results,
         schedules,
+        services,
         settings,
         skills,
         talk::{self, wire::Request},
@@ -49,6 +50,7 @@ pub struct Desk {
     pub talk: talk::State,
     pub results: results::State,
     pub schedules: schedules::State,
+    pub services: services::State,
     pub handover: handover::State,
     pub projects: projects::State,
     pub context: context::State,
@@ -86,6 +88,7 @@ impl Desk {
             talk: talk::State::new(&kept, window, cx),
             results: results::State::default(),
             schedules: schedules::State::default(),
+            services: services::State::default(),
             handover: handover::State::new(kept.opener.clone()),
             projects: projects::State::default(),
             context: context::State::default(),
@@ -173,6 +176,7 @@ impl Desk {
                     Output::Saved(id) => this.saved(id, window, cx),
                     Output::Timing(timing) => this.timing(timing, cx),
                     Output::Booked(booked) => this.booked(booked, window, cx),
+                    Output::Services(groups) => this.found_services(groups, cx),
                     Output::Moved(moved) => this.moved(Some(moved), cx),
                 });
                 if done.is_err() {

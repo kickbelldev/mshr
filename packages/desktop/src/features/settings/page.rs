@@ -1,4 +1,4 @@
-//! 설정 화면: 어느 프로젝트에서나 쓰는 것. 전역 스킬, 새 작업의 기본값, 이 앱의 언어. 스킬 하나를 읽고 고치는 판은 skills 기능에 있다.
+//! 설정 화면: 어느 프로젝트에서나 쓰는 것. 전역 스킬, 연결된 서비스, 새 작업의 기본값, 이 앱의 언어. 스킬 하나를 읽고 고치는 판은 skills 기능에, 서비스의 판은 services 기능에 있다.
 //! 값과 어느 값이 이기는지는 @mshr/settings가 맡는다. 새 작업의 설정은 FLAGS에 한 줄을 더하면 여기와 프로젝트 설정(projects 기능)에 함께 보인다.
 
 use gpui::{AnyElement, Context, Div, Focusable, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
@@ -11,7 +11,7 @@ use crate::{
     },
     lib::{
         input::Input,
-        parts::{BOOK, CHECK, CHECKED, CLOSE, GLOBE, SEARCH, TOP, Hint, check, chip, icon, list, logo, pane_head, plain, primary, scrolled, small},
+        parts::{BOOK, CHECK, CHECKED, CLOSE, GLOBE, PLUG, SEARCH, TOP, Hint, check, chip, icon, list, logo, pane_head, plain, primary, scrolled, small},
         theme::Theme,
         wire::Tone,
         words::{self, Language},
@@ -48,6 +48,7 @@ pub const FLAGS: [Flag; 3] = [
 pub(super) enum Section {
     #[default]
     Skills,
+    Services,
     Work,
     Language,
 }
@@ -111,10 +112,12 @@ impl Desk {
             .pl(px(14.))
             .pr(px(12.))
             .child(self.section(Section::Skills, BOOK, say!("Global skills"), aside, theme, cx))
+            .child(self.section(Section::Services, PLUG, say!("Connected services"), div().text_color(theme.faint).children(self.services.count().map(|count| count.to_string())).into_any_element(), theme, cx))
             .child(self.section(Section::Work, CHECKED, say!("New work defaults"), div().into_any_element(), theme, cx))
             .child(self.section(Section::Language, GLOBE, say!("Language"), div().text_color(theme.faint).child(language).into_any_element(), theme, cx));
         let pane = match self.settings.section {
             Section::Language => self.languages(theme, cx),
+            Section::Services => self.services_pane(theme, cx),
             Section::Work => self.work_defaults(works, theme, cx),
             Section::Skills => self.skill_pane(works, width - LIST - 14., theme, cx).unwrap_or_else(|| self.global_skills(works, theme, cx)),
         };
@@ -153,6 +156,9 @@ impl Desk {
                 // 이미 보고 있는 것을 다시 누르면 목록으로 돌아간다.
                 if this.settings.section == section && section == Section::Skills && this.set_down(cx) {
                     this.bench_mut().close();
+                }
+                if section == Section::Services {
+                    this.look_services();
                 }
                 this.settings.section = section;
                 this.focus.focus(window, cx);

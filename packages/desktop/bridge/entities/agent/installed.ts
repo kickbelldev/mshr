@@ -12,19 +12,23 @@ export class Agents {
   private models = new Map<AgentName, { at: number; list: Promise<Model[]> }>();
   constructor(private env: Promise<Env>) {}
 
-  /** 지금 쓸 수 있는 에이전트 */
-  async list(): Promise<{ name: AgentName; ready: boolean; models: Model[] }[]> {
-    const env = await this.env;
-    const dirs = (env.PATH ?? "").split(delimiter);
-    const ready = (name: string) => dirs.some((dir) => {
+  /** 깔려 있는 에이전트 */
+  async ready(): Promise<AgentName[]> {
+    const dirs = ((await this.env).PATH ?? "").split(delimiter);
+    return (Object.keys(AGENTS) as AgentName[]).filter((name) => dirs.some((dir) => {
       try {
         accessSync(join(dir, name), constants.X_OK);
         return true;
       } catch {
         return false;
       }
-    });
-    return Promise.all((Object.keys(AGENTS) as AgentName[]).map(async (name) => ({ name, ready: ready(name), models: ready(name) ? await this.modelsOf(name) : [] })));
+    }));
+  }
+
+  /** 고를 수 있는 에이전트. ready: 깔려 있어 지금 쓸 수 있다. */
+  async list(): Promise<{ name: AgentName; ready: boolean; models: Model[] }[]> {
+    const ready = await this.ready();
+    return Promise.all((Object.keys(AGENTS) as AgentName[]).map(async (name) => ({ name, ready: ready.includes(name), models: ready.includes(name) ? await this.modelsOf(name) : [] })));
   }
 
   private async modelsOf(name: AgentName): Promise<Model[]> {
