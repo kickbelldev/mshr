@@ -12,7 +12,8 @@ function stamps(root: string, patterns: string[]): Map<string, string> {
   return out;
 }
 
-function differing(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): string[] {
+/** 두 목록에서 값이 다르거나 한쪽에만 있는 파일. */
+export function differing(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): string[] {
   return [...new Set([...before.keys(), ...after.keys()])].filter((f) => before.get(f) !== after.get(f));
 }
 

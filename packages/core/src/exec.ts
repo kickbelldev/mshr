@@ -1,4 +1,5 @@
-import { reviewKeyMatches } from "./cache-reuse.js";
+import { settleApproved } from "./approval-files.js";
+import { approvedKey, reviewKeyMatches } from "./cache-reuse.js";
 import { listFiles } from "./key-record.js";
 import { watchInputs } from "./input-watch.js";
 import { nodeEnv } from "./run-env.js";
@@ -203,8 +204,7 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
         // 결과를 기록하는 일(본 트리 반영, 캐시, finish)은 잠금 하나 안에서, 이 실행이 지금도 그 노드의 실행일 때만 한다.
         // 실행 중에 노드가 바뀌었으면 결과를 버린다. 다시 평가로 넘어간(stale) 실행은 캐시에 남기되,
         // worktree 실행이면 본 트리에 반영하지 않고 버린다 (반영 없이 캐시만 남으면 다음 평가가 변경 없이 넘어간다).
-        store.withLock(() => {
-          const now = deriveState(store.events());
+        const record = (now: GraphState) => {
           const ns = now.nodes.get(id);
           if (!stopped && isCurrentRun(now, id, key) && ns!.handedBack) {
             // 답을 기다리려고 돌려놓았다: 성공도 실패도 아니고 캐시하지 않는다. 답이 오면 이 말을 받아 새로 시작한다.
@@ -284,7 +284,11 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
             if (result !== undefined) outputHash = sha256(`${outputHash}\n${JSON.stringify(result)}`);
             const withResult = result !== undefined ? { result } : {};
             const moved = changedInputs();
-            if (moved.length > 0) {
+            const again = moved.length > 0 ? approvedKey(store, now, id) : undefined;
+            if (again) {
+              // 승인받은 명령이 자기 입력을 바꿨다(버전 올리기). 승인 한 번은 성공 한 번까지라 바꾼 뒤의 내용으로 적어 두고 되풀이하지 않는다.
+              store.cachePut(again, { outputHash, summary, exitCode, ...withResult, ...(outputs ? { outputs } : {}) }, logPath);
+            } else if (moved.length > 0) {
               // 출력 해시에는 넣지 않는다: 하위 노드가 읽는 출력은 그대로다.
               summary = limitSummary(`inputs changed while it ran (${listFiles(moved)}), so this result is not cached; the next run checks again\n${summary}`);
             } else if (reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
@@ -298,6 +302,12 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
             store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...(unfitResult ? { unfitResult } : {}), ...cost(costUsd) });
             if (!same && !ns!.stale) exec.onFail?.(summary, unfitResult);
           }
+        };
+        store.withLock(() => {
+          const now = deriveState(store.events());
+          // 실패하거나 멈춘 명령도 파일을 바꿨을 수 있다.
+          if (now.graph?.nodes[id]) settleApproved(store, now, id);
+          record(now);
         });
         done();
       });

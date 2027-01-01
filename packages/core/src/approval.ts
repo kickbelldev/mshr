@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { approvalBasis, changedSinceAsked, changedSinceLastAsk, holds, keepApproved } from "./approval-files.js";
 import { Refusal } from "./assign.js";
 import { cacheLookup } from "./cache-reuse.js";
 import { mshCommand } from "./commands.js";
-import type { Event, ReplyVia } from "./events.js";
+import type { AskNews, Event, ReplyVia } from "./events.js";
 import { ancestors, descendants, nodeKind } from "./graph.js";
-import { inputPaths, keyMaterial, sha256, sha256File, type KeyMaterial } from "./hash.js";
+import { sha256, type KeyMaterial } from "./hash.js";
 import { changedInputs, readKeyRecord } from "./key-record.js";
+import { outdatedBefore, workAfter } from "./outdated.js";
 import { optionsOf, type ApprovalOption } from "./options.js";
 import { patchGraph } from "./patch.js";
 import { resolveNodeRunner } from "./runners.js";
-import { depOutputs, deriveState, type GraphState } from "./state.js";
+import { deriveState, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import { limitSummary } from "./summary-limit.js";
 import type { NodeSpec } from "./types.js";
@@ -25,53 +26,76 @@ import type { NodeSpec } from "./types.js";
  * - 이 노드를 다시 돌리거나(rerun) 지우거나, 계획을 바꿨다.
  * 위쪽이 모두 캐시로 넘어갔고 근거(key)도 같으면 msh run을 다시 불러도 물음과 답을 그대로 쓴다.
  *
- * 근거에는 위쪽 노드가 inputs와 outputs에 적은 파일의 지금 내용도 들어간다. 통과한 검사는 그때의 파일에 대한 것이라,
- * 물은 뒤 파일이 바뀌면 사용자가 보고 답하는 결과가 지금 코드의 것이 아니다.
- * 앞의 노드가 돌기 시작할 때가 아니라 물을 때의 내용과 견준다: 앞 노드의 입력은 그 뒤의 작업이 바꾸는 것이 보통이다.
+ * 통과한 검사와 승인은 그때의 파일에 대한 것이다. 그래서 묻기 전에는 본 뒤에 파일이 바뀐 확인을 먼저 다시 하고 (outdated.ts),
+ * 물은 뒤에는 이 승인이 미치는 파일이 그대로인지 본다 (approval-files.ts).
  */
-export function approvalBasis(root: string, state: GraphState, id: string): { key: string; material: KeyMaterial } {
-  const graph = state.graph!;
-  const own = keyMaterial(root, graph.nodes[id]!, depOutputs(state, id), null, id);
-  const files = new Map(own.inputs);
-  const upstreamFiles = [...ancestors(graph, id)].sort().flatMap((dep): [string, string][] => {
-    const { inputs = [], outputs = [] } = graph.nodes[dep]!;
-    if (state.nodes.get(dep)?.status === "skipped" || inputs.length + outputs.length === 0) return [];
-    const seen = inputPaths(root, [...inputs, ...outputs]).map((f): [string, string] => {
-      if (!files.has(f)) files.set(f, hashNow(join(root, f)));
-      return [f, files.get(f)!];
-    });
-    return [[dep, sha256(JSON.stringify(seen))]];
-  });
-  const material: KeyMaterial = { ...own, inputs: [...files].sort(([a], [b]) => (a < b ? -1 : 1)), ...(upstreamFiles.length ? { upstreamFiles } : {}) };
-  // 위쪽이 이전 입력으로 되돌아가 옛 캐시를 쓴 경우: 실행은 없었지만 사용자가 본 것과 다르다.
-  const upstream = [...ancestors(graph, id)].sort().map((dep) => {
-    const ns = state.nodes.get(dep);
-    return [dep, ns?.status === "skipped" ? "skipped" : ns?.key, ns?.outputHash];
-  });
-  return { key: sha256(JSON.stringify([material, upstream])), material };
-}
+const CHECK_ROUNDS = 2;
+/** 물음과 함께 적어 두는 파일 이름의 수. */
+const NAMED = 50;
 
-/** 다른 갈래의 작업이 그 사이 지운 파일일 수 있다. 없어진 것도 하나의 상태로 본다. */
-function hashNow(path: string): string {
-  try {
-    return sha256File(path);
-  } catch {
-    return "unreadable";
+/** 지난번에 물은 뒤(또는 계획을 고치거나 msh run을 다시 부른 뒤) 이 승인을 묻기 전에 그 노드를 몇 번이나 다시 확인했나. */
+function recheckedTimes(store: Store, id: string): Map<string, number> {
+  const times = new Map<string, number>();
+  const events = store.events();
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type === "plan" || e.type === "patch" || (e.type === "reset" && !e.ids) || (e.type === "ready" && e.id === id)) break;
+    if (e.type === "reset" && e.before === id) for (const x of e.ids!) times.set(x, (times.get(x) ?? 0) + 1);
   }
+  return times;
 }
 
-/** 준비된 승인 노드에 기록할 것: 아직 유효한 답이 있으면 그 답, 없으면 물음. */
-export function askOrReuse(root: string, state: GraphState, id: string): { event: Event; material: KeyMaterial; key: string; reused: boolean } {
-  const { key, material } = approvalBasis(root, state, id);
+/**
+ * 묻기 전에 다시 할 확인. 확인하는 동안 파일이 계속 바뀌면(명령이 자기 입력을 고치는 경우 등) 끝나지 않으므로
+ * 명령은 두 번, 리뷰와 그 뒤의 명령까지 되풀이하는 것은 한 번만 하고, 남은 파일은 사용자에게 알린다.
+ */
+function recheckFirst(store: Store, state: GraphState, id: string): { ids: string[]; unchecked: string[] } {
+  const times = recheckedTimes(store, id);
+  const ids = new Set<string>();
+  const unchecked = new Set<string>();
+  for (const { id: dep, files, after } of outdatedBefore(store, state, id)) {
+    const rounds = state.graph!.nodes[dep]!.run === undefined || after.length > 0 ? 1 : CHECK_ROUNDS;
+    if ((times.get(dep) ?? 0) < rounds) for (const x of [dep, ...after]) ids.add(x);
+    else for (const f of files) unchecked.add(f);
+  }
+  return { ids: [...ids], unchecked: [...unchecked].sort() };
+}
+
+/** 준비된 승인 노드에서 할 일. */
+export type ApprovalStep =
+  /** 기록할 것: 아직 유효한 답이 있으면 그 답, 없으면 물음. */
+  | { kind: "record"; event: Event; material: KeyMaterial; key: string; reused: boolean; /** 기록한 뒤 부른다: 이 물음이 미치는 파일을 적어 둔다. */ keep: () => void }
+  /** 묻기 전에 다시 할 확인이 있다. */
+  | { kind: "recheck"; event: Event }
+  /** 앞의 확인을 다시 하는 중이다. */
+  | { kind: "wait" };
+
+export function askOrReuse(store: Store, state: GraphState, id: string): ApprovalStep {
+  // 확인만 따로 다시 할 때는 그 사이의 노드가 끝난 채로 있어, 바로 앞 노드만 보고는 다 됐는지 알 수 없다.
+  if ([...ancestors(state.graph!, id)].some((dep) => ["pending", "ready", "running", "claimed"].includes(state.nodes.get(dep)?.status ?? ""))) return { kind: "wait" };
+  const basis = approvalBasis(store, state, id);
+  const { key, material, files } = basis;
   const ask = state.asks.get(id);
-  const valid = ask?.key === key ? ask : undefined;
+  const valid = ask && holds(store, state, id, ask, basis) ? ask : undefined;
   if (valid?.answer) {
-    return { event: { type: "finish", id, status: "cached", key, ...valid.answer, rev: state.rev }, material, key, reused: true };
+    return { kind: "record", event: { type: "finish", id, status: "cached", key, ...valid.answer, rev: state.rev }, material, key, reused: true, keep: () => {} };
   }
-  return { event: { type: "ready", id, key, ask: valid?.id ?? randomUUID(), rev: state.rev }, material, key, reused: false };
+  if (valid) {
+    const { id: open, changed, unchecked } = valid;
+    return { kind: "record", event: { type: "ready", id, key, ask: open, rev: state.rev, ...(changed ? { changed } : {}), ...(unchecked ? { unchecked } : {}) }, material, key, reused: false, keep: () => {} };
+  }
+  const { ids, unchecked } = recheckFirst(store, state, id);
+  if (ids.length > 0) return { kind: "recheck", event: { type: "reset", ids, before: id } };
+  const changed = changedSinceLastAsk(store, state, id, files);
+  const fresh = randomUUID();
+  return {
+    kind: "record", material, key, reused: false,
+    event: { type: "ready", id, key, ask: fresh, rev: state.rev, ...(changed.length ? { changed: changed.slice(0, NAMED) } : {}), ...(unchecked.length ? { unchecked: unchecked.slice(0, NAMED) } : {}) },
+    keep: () => keepApproved(store, state, id, fresh, files),
+  };
 }
 
-export interface PendingApproval {
+export interface PendingApproval extends AskNews {
   id: string;
   question: string;
   ask: string;
@@ -96,6 +120,8 @@ export function pendingApprovals(state: GraphState, graph?: string): PendingAppr
       ...(options.length ? { options } : {}),
       ...(node!.recommend !== undefined ? { recommend: node!.recommend } : {}),
       approve: mshCommand(`approve ${id} --ask ${ask.id}${options.length ? ' --option "..."' : ""} --answer "..."`, graph),
+      ...(ask.changed ? { changed: ask.changed } : {}),
+      ...(ask.unchecked ? { unchecked: ask.unchecked } : {}),
       reject: mshCommand(`reject ${id} --ask ${ask.id} --reason "..."`, graph),
     }];
   });
@@ -111,13 +137,15 @@ function pickOf(node: NodeSpec, id: string, choice: string | undefined): Approva
 }
 
 /**
- * 물은 뒤 파일이 바뀐 위쪽 명령. 바뀐 파일로 다시 확인해야 한다.
- * agent 노드는 넣지 않는다: 끝난 작업을 다시 맡기면 사용자가 방금 고친 것을 덮을 수 있다. 바뀐 파일을 알리고 다시 묻는 것으로 한다.
+ * 물은 뒤 파일이 바뀐 위쪽 명령과 리뷰. 바뀐 파일로 다시 확인해야 한다.
+ * 파일을 고치는 agent 노드와, 그 작업이 이어받은 리뷰는 넣지 않는다: 끝난 작업을 다시 맡기면 사용자가 방금 고친 것을 덮을 수 있다. 바뀐 파일을 알리고 다시 묻는 것으로 한다.
  * asked가 없으면(기록하기 전에 워커가 죽었거나 예전 버전이 물었으면) 모두 다시 평가한다. 바뀌지 않은 것은 캐시로 넘어간다.
  */
-function outdatedChecks(state: GraphState, asked: KeyMaterial | undefined, now: KeyMaterial): string[] {
+function outdatedChecks(state: GraphState, id: string, asked: KeyMaterial | undefined, now: KeyMaterial): string[] {
   const before = new Map(asked?.upstreamFiles);
-  return (now.upstreamFiles ?? []).filter(([dep, files]) => state.graph!.nodes[dep]!.run !== undefined && before.get(dep) !== files).map(([dep]) => dep);
+  const upstream = ancestors(state.graph!, id);
+  const checks = (dep: string) => state.graph!.nodes[dep]!.run !== undefined || (state.graph!.nodes[dep]!.reviewOf !== undefined && workAfter(state, dep, upstream).length === 0);
+  return (now.upstreamFiles ?? []).filter(([dep, files]) => checks(dep) && before.get(dep) !== files).map(([dep]) => dep);
 }
 
 /**
@@ -147,7 +175,7 @@ export interface ApprovalAnswer {
 }
 
 /**
- * 사용자의 답을 기록한다. 답하는 사이 근거가 바뀌었으면(이 노드와 위쪽이 선언한 파일) 승인을 기록하지 않고,
+ * 사용자의 답을 기록한다. 답하는 사이 이 승인이 미치는 파일이 바뀌었으면 승인을 기록하지 않고,
  * 그 파일을 읽는 위쪽 명령부터 다시 평가한 뒤 다시 묻는다: reasked.
  * 고를 안이 있는 물음은 하나를 골라야 승인되고(choice), 고른 값은 result로, 그 글은 요약 맨 앞에 남는다.
  * 거절은 근거가 바뀌었어도 받는다. 아래로 나아가는 것이 없고, 사용자가 적은 이유를 잃지 않아야 한다.
@@ -166,14 +194,15 @@ export function answerApproval(store: Store, id: string, opts: { ask: string; ap
     const choice = opts.approved ? pickOf(node, id, opts.choice) : undefined;
     const key = ns.key!;
     if (opts.approved) {
-      const now = approvalBasis(store.root, state, id);
-      if (now.key !== key) {
+      const now = approvalBasis(store, state, id);
+      const ask = state.asks.get(id)!;
+      if (!holds(store, state, id, ask, now)) {
         const record = readKeyRecord(store, id);
         // 위쪽 파일을 적지 않던 버전(0.1.4까지)의 기록과는 견줄 수 없다.
         const asked = record?.key === key && !record.material.upstreamFiles === !now.material.upstreamFiles ? record.material : undefined;
-        const rechecks = outdatedChecks(state, asked, now.material);
+        const rechecks = outdatedChecks(state, id, asked, now.material);
         store.append({ type: "reset", ids: [...new Set([...editedWork(store, state, id), ...descendants(state.graph!, [...rechecks, id])])] });
-        return { reasked: true, changed: asked ? changedInputs(asked, now.material) : [], rechecks, sentBack: [] };
+        return { reasked: true, changed: [...new Set([...(asked ? changedInputs(asked, now.material) : []), ...changedSinceAsked(store, state, id, ask, now.files)])].sort(), rechecks, sentBack: [] };
       }
     }
     const text = [choice?.text, opts.text].filter(Boolean).join("\n\n");

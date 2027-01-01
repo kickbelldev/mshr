@@ -3,7 +3,7 @@ import { type ComponentChildren, createContext } from "preact";
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { MapReply } from "../src/contract.js";
 import { involves } from "./crew.js";
-import { forUser, oneLine, partyName, phaseIn, summaryLine, type Controls, type Reveal, type ReplyResult } from "./format.js";
+import { askNews, forUser, oneLine, partyName, phaseIn, summaryLine, type Controls, type Reveal, type ReplyResult } from "./format.js";
 import { plainText } from "../src/markdown.js";
 import { Figures, Markdown } from "./markdown.js";
 import { Icon, Kind, StatusIcon } from "./icons.js";
@@ -205,6 +205,7 @@ export function ApprovalBox({ node: n, data, onOpen }: { node: MapNode; data: Ma
   };
   return (
     <form class="mm-reply" onSubmit={(e) => e.preventDefault()}>
+      {askNews(n).map((line) => <p key={line} class="mm-context">{line}</p>)}
       <Results node={n} data={data} onOpen={onOpen} />
       {options && <Options label={say("Choose one")} texts={options.map((option) => option.text)} recommended={options.findIndex((option) => option.value === n.recommend)}
         picked={(i) => options[i]!.value === choice} onPick={(i) => choose(options[i]!.value)} />}
