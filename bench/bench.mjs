@@ -21,7 +21,7 @@ const { positionals: [command = "help"], values: o } = parseArgs({
   options: {
     agent: { type: "string" }, model: { type: "string" }, effort: { type: "string" },
     task: { type: "string", default: Object.keys(TASKS).join(",") }, arm: { type: "string", default: Object.keys(ARMS).join(",") },
-    reps: { type: "string", default: "1" }, usd: { type: "string" }, out: { type: "string", default: join(homedir(), "mshr-bench") },
+    reps: { type: "string", default: "1" }, usd: { type: "string" }, mshr: { type: "string" }, out: { type: "string", default: join(homedir(), "mshr-bench") },
   },
 });
 const results = resolve(o.out.replace(/^~(?=\/)/, homedir()));
@@ -44,7 +44,7 @@ async function run() {
   const base = mkdtempSync(join(realpathSync("/tmp"), "jobs-"));
   const place = { results, work: join(base, "work"), tools: join(base, "tools"), state: join(base, "state"), temp: join(base, "temp"), programs: { node: process.execPath, [o.agent]: which(o.agent) } };
   mkdirSync(results, { recursive: true });
-  layTools(place, join(here(import.meta.url), ".."));
+  layTools(place, resolve(o.mshr ?? join(here(import.meta.url), "..")));
   let spent = 0;
   try {
     for (const cell of cells()) {
