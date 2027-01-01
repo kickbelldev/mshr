@@ -141,13 +141,22 @@ when이 거짓이거나 모든 상위가 skipped면: skipped (아래에는 성�
 `approve` 노드의 물음과 답은 `core/src/approval.ts`가 맡는다. 준비되면 워커가 물음 id(`ask`)를 붙여 `ready`를 기록하고, 리드가 사용자에게 물은 뒤 `msh approve`나 `msh reject`로 답을 기록한다. 배정하지 않으므로 `msh next`로 받을 수 없고, 답은 열려 있는 물음의 id로만 받는다.
 
 - 승인은 노드 캐시를 쓰지 않는다. `state.ts`가 유효한 물음과 답(`asks`)을 이벤트에서 계산한다. 위쪽 노드가 하나라도 다시 실행되면 출력이 같아도 버리고 새로 묻는다. 직접 `rerun`하거나 계획을 바꿔도 버린다.
-- `msh run`을 다시 불러도 위쪽이 모두 캐시로 넘어가고 근거(위쪽 노드의 키, 이 노드의 `inputs`)가 같으면 물음과 답을 유지한다.
-- 물은 뒤 파일이 바뀌면 승인을 기록하지 않는다. 근거(`approvalBasis`)에는 이 노드와 위쪽 노드가 `inputs`와 `outputs`에 적은 파일의 내용이 들어가고, 승인할 때 잠금 안에서 다시 견준다. 바뀐 파일을 적은 위쪽 run 노드와 그 아래만 다시 평가하고(`ids`가 든 `reset`: 돌고 있거나 맡긴 작업은 그대로 둔다) 새로 묻는다. 그 검사가 실패하면 승인은 막힌다.
+- `msh run`을 다시 불러도 위쪽이 모두 캐시로 넘어가고 근거(위쪽 노드의 키, 이 노드의 `inputs`)와 승인이 미치는 파일이 같으면 물음과 답을 유지한다.
+- 통과한 검사와 리뷰, 사용자의 승인은 모두 그때 본 파일에 대한 것이다. 파일이 바뀐 뒤에 그 기록으로 나아가지 않도록 네 때에 견준다: 묻기 전, 승인할 때, 승인받은 명령을 시작하기 직전, `msh run`을 다시 부를 때.
+- **묻기 전**에는 본 뒤에 파일이 바뀐 확인을 먼저 다시 한다(`before`가 든 `reset`). 무엇이 낡았는지는 `core/outdated.ts`의 `outdatedBefore`만 정한다.
+  - 검사(`inputs`가 있는 run 노드)는 돌기 시작할 때 읽은 내용과 견준다. 도는 동안 바뀌어 캐시하지 못한 성공도 낡은 것이다. 승인받아 한 일(배포)은 확인이 아니므로 되풀이하지 않는다.
+  - 검사와 승인 사이에서 agent 노드가 일했으면 그 앞의 검사는 고치기 전의 상태를 본 것일 수 있다. 바뀐 파일을 그 작업 뒤의 다른 검사가 `inputs`에 적었으면 다시 하지 않는다. 아무도 보지 않았으면 다시 하되, 끝난 agent 작업은 검사의 출력이 달라져도 다시 맡기지 않는다. `result`를 내는 노드와, 에이전트가 고쳐 쓴 `outputs`를 만든 노드는 다시 하지 않는다.
+  - 낡은 검사만 다시 돌리고 그 사이의 명령은 그대로 둔다: 버전 올리기처럼 되풀이하면 안 되는 것일 수 있다. `outputs`나 `result`를 내는 노드면 그것을 쓰는 명령까지 다시 평가한다.
+  - 리뷰(`reviewOf`)는 맡길 때 리뷰할 파일의 내용을 `key.json`의 `reviewed`에 적어 두고 견준다. 리뷰받는 노드가 `outputs`를 적었으면 그 파일, 아니면 커밋하지 않은 파일과 그 작업이 시작된 뒤 커밋한 파일이다. 다른 팀의 `owns`는 뺀다. 내용만 보므로 커밋만 했거나 관계없는 파일이 생긴 것은 바뀐 것이 아니다. 리뷰 뒤에 agent 노드가 더 일했으면 지적을 받아 고친 것으로 보고 다시 맡기지 않는다.
+  - 자기 입력을 늘 고치는 명령이면 끝나지 않으므로 검사는 두 번, 리뷰와 뒤의 명령까지 도는 것은 한 번만 다시 하고, 그래도 바뀐 파일은 물음에 `unchecked`로 적어 사용자에게 알린다.
+- **승인 한 번이 미치는 파일**은 `core/approval-files.ts`가 정한다: 이 노드의 `inputs`, 위쪽 노드의 `inputs`와 `outputs`, 리뷰가 본 파일, 그리고 이 승인으로 하는 명령(run 노드만 거쳐 닿는 것)의 `inputs`. 명령의 `inputs`는 승인 노드에 따로 적지 않아도 들어간다. 나란히 도는 다른 갈래가 `outputs`로 만드는 파일은 뺀다.
+  - 물을 때의 내용을 `runs/<node>/approved.json`에 적는다. 승인받은 뒤의 작업이 끝날 때마다 지금 내용으로 맞춰, 그 작업이 스스로 바꾼 파일(버전 올리기, 빌드)로는 다시 묻지 않는다. 그 작업이 도는 동안에는 견주지 않는다.
+  - 승인받은 명령을 시작하기 직전에 바뀌어 있으면 시작하지 않고 그 승인부터 다시 평가한다. 실패 뒤의 재시도와 `rerun`도 같다.
+- 물은 뒤 파일이 바뀌면 승인을 기록하지 않는다. 승인할 때 잠금 안에서 위의 파일을 다시 견준다. 바뀐 파일을 적은 위쪽 run 노드와 리뷰, 그 아래만 다시 평가하고(`ids`가 든 `reset`: 돌고 있거나 맡긴 작업은 그대로 둔다) 새로 묻는다. 그 검사가 실패하면 승인은 막힌다. 새 물음에는 지난번에 물은 뒤 바뀐 파일을 `changed`로 적는다.
   - agent 노드가 적은 파일만 바뀌었으면 작업을 다시 맡기지 않고, 바뀐 파일을 알리며 다시 묻는다. 다시 맡기면 사용자가 방금 고친 것을 덮을 수 있다. 고친 `outputs`는 이때 그 노드의 결과로 받아들이고(5절 `hand-edits.ts`) 거기서 승인까지의 명령도 다시 평가해, 승인한 뒤의 `msh run`이 같은 내용을 또 묻지 않게 한다. 사이에 다른 agent 노드가 있으면 받아들이는 일을 다음 `msh run`으로 미룬다.
-  - 견주는 기준은 앞 노드가 돌기 시작한 때가 아니라 물은 때다. 앞 노드의 입력은 그 뒤의 작업이 바꾸는 것이 보통이라, 시작한 때와 견주면 끝난 작업까지 다시 돌게 된다.
-  - 그래서 보지 못하는 것이 있다: 아무 노드도 `inputs`나 `outputs`에 적지 않은 파일, 검사가 끝난 뒤 묻기 전에 바뀐 파일, 그리고 파일을 적지 않은 리뷰(`reviewOf`)가 본 코드.
+  - 보지 못하는 것이 있다: 아무 노드도 `inputs`나 `outputs`에 적지 않은 파일(`inputs` 없는 검사가 승인 앞에 있으면 `msh plan`이 알린다), `review:`가 아니라 지시문으로만 리뷰를 맡긴 agent 노드가 본 코드, Git이 없는 폴더에서 `outputs`를 적지 않은 작업의 리뷰, 묻기 전에 손댄 명령의 `outputs`. 승인이 없는 그래프에서는 통과한 검사를 다시 견주지 않는다.
   - 거절은 파일이 바뀌었어도 그대로 기록한다. 아래로 나아가는 것이 없고, 사용자가 적은 이유를 잃지 않아야 한다.
-- 승인 한 번은 명령을 한 번 성공시키는 것까지만 허락한다. `inputs`를 선언하지 않은 run 노드도 승인 노드를 바로 기다리거나 run 노드만 거쳐 이어지면(승인 → 배포 → 태그), 그 승인이 유지되는 동안은 `msh run`을 다시 부르거나 다른 노드를 더해도 지난 성공을 쓴다. 실패했거나 멈췄으면 같은 승인으로 다시 시도하고, 직접 `rerun`하거나, 명령이나 위쪽 출력이 바뀌거나, 선언한 `outputs`가 바뀌면 다시 돈다. 승인과의 사이에 agent 노드가 있으면 에이전트가 고친 파일을 보는 검사일 수 있어 평소처럼 늘 돈다. 조건(`when`)이 맞지 않아 묻지 않고 건너뛴 승인은 세지 않는다. 어떤 승인을 따르는지는 `core/approval-scope.ts`의 `approvalsFor`만 정한다. 바로 기다리는 승인의 답은 상위 출력으로, run 노드를 거친 승인의 답은 `approvals`로 캐시 키에 들어가서, 중간 명령의 출력이 같아도 다시 승인하면 다시 돈다.
+- 승인 한 번은 명령을 한 번 성공시키는 것까지만 허락한다. `inputs`를 선언하지 않은 run 노드도 승인 노드를 바로 기다리거나 run 노드만 거쳐 이어지면(승인 → 배포 → 태그), 그 승인이 유지되는 동안은 `msh run`을 다시 부르거나 다른 노드를 더해도 지난 성공을 쓴다. 실패했거나 멈췄으면 같은 승인으로 다시 시도하고, 직접 `rerun`하거나, 명령이나 위쪽 출력이 바뀌거나, 선언한 `outputs`가 바뀌면 다시 돈다. 명령이 스스로 `inputs`를 바꿨으면 바꾼 뒤의 내용으로 캐시해(`approvedKey`) 되풀이하지 않는다. 승인과의 사이에 agent 노드가 있으면 에이전트가 고친 파일을 보는 검사일 수 있어 평소처럼 늘 돈다. 조건(`when`)이 맞지 않아 묻지 않고 건너뛴 승인은 세지 않는다. 어떤 승인을 따르는지는 `core/approval-scope.ts`의 `approvalsFor`만 정한다. 바로 기다리는 승인의 답은 상위 출력으로, run 노드를 거친 승인의 답은 `approvals`로 캐시 키에 들어가서, 중간 명령의 출력이 같아도 다시 승인하면 다시 돈다.
 - 답의 출력 해시에는 물음 id가 들어간다. 같은 말로 다시 승인해도 아래 노드는 새로 돈다.
 - 거절은 실패다. `fixes`가 있으면 이유를 노트로 붙여 그 노드를 다시 돌리며, 사람이 매번 판단하므로 횟수 제한이 없다. 거절을 무시하게 되는 `optional`은 받지 않는다.
 - `msh wait`는 새 물음에 한 번 `approval`로 깨우고, 달리 진행할 일이 없으면 다시 `approval`을 돌려준다. 기다리는 물음과 답하는 명령은 상태 표에 늘 나온다.
@@ -244,7 +253,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 멤버 worktree | 세션 id (`members/<이름>/<세션>`) | `core/session.ts` (경로·수명, 세션의 `workspace`), `core/worktree.ts` (Git 조작) | 세션 예약 뒤 `startSessions`, 또는 claim 때 `claimNext` | `memberWorktree`, 배정의 `claimWorkspace` | `ensureWorktree`·`syncWorktree`는 본 트리 잠금 안에서 스냅숏 생성 | `retireWorktree` (세션 끝, 재등록, 띄우기 실패) | `agent.ts`(반영) |
 | 반영되지 않은 작업 | worktree id + 커밋 | `core/worktree.ts` (`preserveWork`) | 맞추기·지우기 전, 반영 충돌 때 | `refs/mshr/kept/<프로젝트>/`, `msh gc`의 `keptRefs` | | `msh gc --kept` (`core/gc.ts`), 또는 사람이 직접 (`git update-ref -d`). `--kept` 없는 `msh gc`는 지우지 않고 개수만 알린다 | 멤버, 헤드리스 실행 |
 | 쓰지 않는 상태 | 캐시 키, 노드 id, ref 이름 | `core/gc.ts` (`gcStore`가 살아 있는 것을 판단), `core/worktree.ts` (`listMshrRefs`, `deleteRef`, `listWorktreePaths`, `pruneWorktrees`) | | `gcStore({ dryRun: true })` (잠금·디스크 쓰기 없음) | | `gcStore`: 그래프 잠금 안에서 그 그래프의 참조 없는 오래된 캐시(`days`, 기본 7일), 지워진 노드의 `runs/<노드>/`, 지난 배정의 `upstream-<token>.json`·`result-<token>.json`. 그래프 잠금 → 본 트리 잠금 안에서 `tmp/index-<pid>-<uuid>`, 이 프로젝트(`projectRefKey`)의 주인 없는 `refs/mshr/clean/<프로젝트>/*`(살아 있는 worktree·멤버 세션·남긴 worktree는 기본과 `.mshr/graphs/<이름>`의 모든 그래프에서 엄격히 확인; `-z`가 없는 구버전 Git `--porcelain` fallback에서는 삭제 생략), 진행 중인 stage가 아닌 `refs/mshr/plans/<프로젝트>/*`, `git worktree prune`. 다른 프로젝트와 구형식 ref는 건드리지 않는다. 그래프 디렉터리나 소유권 파일을 읽지 못하면 아무것도 지우지 않고 멈춘다 | CLI `msh gc` |
-| 작업의 worktree | 작업 id + 저장소 (`works/<id>/trees/<저장소>`) | `project/work-trees.ts` | 앱이 맡길 때 `makeTrees` (`work.json`의 `trees`) | `placesOf` | 넣기 `applyTrees`·`branchTrees`, 맞추기 `freshen`·`catchUp`·`settleTrees` | `removeWork` (작업을 지울 때), `tidyTrees` (다 넣고 7일. 다시 시키면 다시 만든다) | 데스크톱 앱(때는 `bridge/entities/lead/copies.ts`, 넣기는 `bridge/features/handover/`) |
+| 작업의 worktree | 작업 id + 저장소 (`works/<id>/trees/<저장소>`) | `project/work-trees.ts` | 앱이 맡길 때, 또는 리드가 옮겨 달라고 한 뒤 다시 시작할 때 `makeTrees` (`work.json`의 `trees`) | `placesOf` | 넣기 `applyTrees`·`branchTrees`, 맞추기 `freshen`·`catchUp`·`settleTrees` | `removeWork` (작업을 지울 때), `tidyTrees` (다 넣고 7일. 다시 시키면 다시 만든다) | 데스크톱 앱(때는 `bridge/entities/lead/copies.ts`, 넣기는 `bridge/features/handover/`) |
 | 예약 | 예약 id (`<상태 폴더>/schedules/<id>/schedule.json`) | `project/schedules.ts` | `saveSchedule` (사용자가 앱에서) | `listSchedules`, `readSchedule`, 다음 때는 `dueAt` | 고치기 `saveSchedule`, 켜고 끄기 `switchSchedule`, 때가 되어 맡기기 `takeTurn` → `endTurn`. `takeTurn`은 폴더 잠금 안에서 다음부터 셈할 때(`from`)를 먼저 옮기고 돌려주므로, 앱이 여럿이거나 도중에 꺼져도 같은 때에 두 번 맡기지 않는다 | `removeSchedule`, 한 번뿐인 것은 맡긴 뒤 `endTurn`이 지운다. 맡긴 작업은 남는다 | 데스크톱 앱(화면은 `bridge/features/schedules/index.ts`, 때를 지켜보다 맡기는 것은 창이 없어도 도는 백본의 `due.ts`). 맡긴 작업의 `work.json`에 `schedule`로 예약의 id가 남는다 |
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` (시작), `core/exec.ts` (실행·결과 기록) | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
@@ -267,6 +276,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 워커 소유권 | `worker.pid` (`host`, `pid`, `started`, `id`) | `core/lifecycle.ts` (`requestWorker`, `acquireWorker`, `beginRun`), `core/worker-file.ts` (`claimWorker`, `withWorkerStatus`, `unlockWorker`), `core/worker-owner.ts` (`newWorkerOwner`, `localWorker`) | `acquireWorker` | `workerStatus`, `workerPid` | | `releaseWorker`, `unlockWorker` | CLI (`run`, `plan`, `unlock`), `wait.ts`, 워커 |
 | 대기와 신호 | 그래프 이름, `wait.cursor` | `core/wait.ts` (`pollWait`, `waitReason`), `core/cursor.ts`, `core/members.ts` (`orgSignals`) | `pollWait` | `readCursor`, `waitReason` | `writeCursor`, `signals.json` | | CLI (`msh wait`) |
 | 사용자 승인 | 물음 id (`ask`) | `core/approval.ts` (`askOrReuse`, `answerApproval`, `pendingApprovals`), 유효 여부는 `core/state.ts` (`asks`) | `askOrReuse` | `pendingApprovals` | `answerApproval` | 위쪽 재실행, 물은 뒤 바뀐 파일, rerun, 새 계획 | `engine.ts`, `explain.ts`, `wait.ts`, CLI |
+| 낡은 확인 (본 뒤에 파일이 바뀐 검사와 리뷰) | 노드 id + 본 파일의 내용 | `core/outdated.ts` | 맡길 때 `filesToReview` | `outdatedBefore`, `reviewedContents` | | 다시 확인 | `approval.ts`, `approval-files.ts`, `engine.ts` |
+| 승인이 미치는 파일 | 승인 노드 id + 물음 id (`runs/<노드>/approved.json`) | `core/approval-files.ts` | `keepApproved` | `approvalBasis`, `holds`, `changedSinceAsked`, `lapsedApprovals` | `settleApproved`(승인받은 작업이 끝날 때) | 새 물음, 새 계획 | `approval.ts`, `engine.ts`, `exec.ts`, `agent.ts`, `explain.ts` |
 | 승인이 미치는 명령 | 승인 노드 id + 답의 출력 해시 | `core/approval-scope.ts` | | `approvalsFor` | | 다시 승인 | `cache-reuse.ts` |
 | 화면에서 한 사용자의 답 | 질문 번호 또는 물음 id | `core/user-reply.ts` (`replyAsUser`, `userReplies`) | `replyAsUser` | `userReplies` | | 새 계획 | `wait.ts`, `cli/map-reply.ts` (`msh mcp`, `msh map --serve`) |
 | 에이전트끼리의 말 | 말 번호 (`m1`) | `core/talk.ts`, 상태는 `core/message-log.ts` (`MessageLog`) | `sendMessage` | `GraphState.messages`, `readInbox`, `leadMessages`, `briefing` | `answerMessage`, `handBack`, `readInbox`(읽음) | 답, 물어본 배정의 끝, rerun, 새 계획 | `agent.ts`, `client.ts`, `wait.ts`, `resume.ts`, CLI |
@@ -336,6 +347,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh mcp` | stdio 기반 로컬 MCP 서버 실행 (데스크톱 앱 및 실행 지도 화면 제공) |
 | `msh projects` | 최근 사용한 프로젝트와 거기서 마지막으로 쓴 그래프 목록 |
 | `msh unlock [--corrupt-worker]` | 죽은 잠금·워커 소유권 기록 정리 (`--corrupt-worker`는 손상된 `worker.pid`만 정리) |
+| `msh worktree "<까닭>"` | 앱에서 맡긴 일의 리드가 사용자의 폴더 대신 worktree에서 하겠다고 알린다. 차례를 마치면 앱이 만들어 거기서 이어 시킨다 |
 | `msh worktrees [clean]` | 보존에 실패해 남긴 worktree 목록 조회 및 `clean`으로 재정리 |
 | `msh gc [--dry-run] [--kept] [--days 7]` | 참조 없는 오래된 캐시 항목, 지워진 노드의 실행 폴더, 지난 배정 파일, 남은 임시 파일, 주인 없는 `refs/mshr/clean/*`·`refs/mshr/plans/*`를 정리하고 `git worktree prune` 실행 (`--dry-run`은 목록만, `--kept`는 `refs/mshr/kept/*`도 삭제) |
 
@@ -582,8 +594,9 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
   projects/<id>/settings.json  이 프로젝트에서 따로 고른 설정
   projects/<id>/project.json   이름, 등록한 폴더와 폴더마다의 준비 명령, 만든 시각
   projects/<id>/.agents/skills, skills.json   프로젝트의 스킬
-  works/<id>/work.json         속한 프로젝트, 사용자가 지은 이름, 보관 표시, 일하는 폴더, 맡긴 말과 시각, worktree, 비용 상한
+  works/<id>/work.json         속한 프로젝트, 사용자가 지은 이름, 보관 표시, 일하는 폴더, 맡긴 말과 시각, worktree, 어디서 고칠지 리드가 정하는지(`apart`), 비용 상한
   works/<id>/trees/<저장소>/    이 작업이 고치는 worktree
+  works/<id>/worktree-ask.json  worktree로 옮겨 달라는 리드의 부탁. 옮기면 지운다
   works/<id>/files/            요청이나 말에 붙인 그림과 파일
   works/<id>/lead.json(l)      리드 에이전트와 그 기록
   works/<id>/setup.log         준비 명령이 찍은 것
@@ -598,7 +611,8 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
 - **일하는 폴더(`root`)와 기록의 폴더(`dir`)가 다르다.** 기록의 경로는 늘 `Store.dir`에서 만든다. 헤드리스 에이전트는 이 폴더를 `MSHR_DIR`로 받는다.
 - **폴더 없이 맡긴 일도 일하는 폴더가 하나 있다.** 앱이 `works/<id>/results/`를 만들어 `folders`에 적는다. 그래서 msh와 에이전트에게는 다른 작업과 같다. 앱만 이것을 알아보고(`lead-file.ts`의 `isLoose`) 폴더의 이름을 보이지 않으며, 결과를 사용자가 고른 곳에 복사하게 한다(`save.ts`).
 - **앱 밖에서 만든 지도는 옮기지 않고 가리킨다.** 다른 프로젝트로 옮기거나 앱에서 이어 할 때만 `graph: { root, name }`을 적은 작업을 만든다. 터미널에서 돌리던 에이전트는 같은 자리를 계속 쓴다.
-- **작업은 저장소마다 worktree를 하나 두고 거기서 고칠 수 있다.** 앱의 기본값이다. `org.isolation`의 worktree가 태스크 하나를 본 트리에서 떼어 놓는 것이라면, 이것은 작업 하나를 통째로 사용자의 폴더에서 떼어 놓는다. 그래서 그래프에게는 이 worktree가 본 트리다(`Store.root`). `work.json`의 `folders`는 맡긴 폴더 그대로이고, 일하는 자리는 `placesOf`가 `trees`를 보고 정한다.
+- **작업은 저장소마다 worktree를 하나 두고 거기서 고칠 수 있다.** 앱에서는 기본으로 리드가 정한다. `org.isolation`의 worktree가 태스크 하나를 본 트리에서 떼어 놓는 것이라면, 이것은 작업 하나를 통째로 사용자의 폴더에서 떼어 놓는다. 그래서 그래프에게는 이 worktree가 본 트리다(`Store.root`). `work.json`의 `folders`는 맡긴 폴더 그대로이고, 일하는 자리는 `placesOf`가 `trees`를 보고 정한다.
+  - 리드가 정하는 일(`apart: "auto"`)은 사용자의 폴더에서 시작한다. 도는 에이전트의 자리는 바꿀 수 없으므로, 리드는 `msh worktree`로 부탁만 적고(`project/worktree-ask.ts`) 차례를 마친다. 앱이 worktree를 만든 뒤 같은 대화를 그 안에서 이어 간다. 기록은 `works/<id>/`에 있어 계획은 그대로다. 태스크가 돌고 있으면 사용자의 폴더에 쓰고 있을 수 있어 거절한다. 규칙으로 정하지 않고 리드에게 맡긴 것은 일의 크기를 시작 전에 아는 것이 리드뿐이기 때문이고, 앱은 리드가 모르는 것(커밋하지 않은 파일, 같은 폴더에서 도는 다른 일)만 알린다.
   - 원래 폴더의 지금 내용(`treeOf`: 커밋하지 않은 수정까지)에서 시작한다. 넣을 때는 마지막으로 맞춘 내용(`synced`), 원래 폴더의 지금 내용, worktree의 지금 내용을 `git merge-tree`로 합치고, 결과는 멤버의 반영과 같은 길(`planApply` → `installPlan`)로 쓴다. 겹치는 파일이 하나라도 있으면 어느 저장소에도 쓰지 않는다.
   - 그때 "합치기"를 고르면 합친 결과를 충돌 표시와 함께 worktree에 쓰고 `synced`를 원래 폴더의 내용으로 옮긴 뒤, 리드에게 풀게 한다. 그 뒤로는 겹치지 않으므로 그대로 넣을 수 있다.
   - 브랜치로 넣으면 원래 폴더에는 없으므로 `synced`를 옮기지 않고 `branch`에 적는다.

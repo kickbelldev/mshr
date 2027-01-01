@@ -153,6 +153,8 @@
   "Recent messages": "最近のメッセージ",
   "Results it builds on": "もとになる結果",
   "Suggested answers": "回答の候補",
+  "Changed since you were last asked: {files}": "前回の質問のあとに変わったファイル: {files}",
+  "Not checked as they are now: {files}": "今の内容では確認していないファイル: {files}",
   "Choose one": "案を 1 つ選ぶ",
   "Recommended": "おすすめ",
   "Answer, or ask something back": "回答するか、質問を返してください",

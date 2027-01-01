@@ -50,3 +50,19 @@ export function reviewTarget(root: string, subject: string): string | null {
     return null;
   }
 }
+
+/** 커밋하지 않은 파일과, since 뒤에 커밋한 파일 (root 기준 경로, 지운 것 포함). Git으로 알 수 없으면 undefined. */
+export function changedPaths(root: string, since?: string): string[] | undefined {
+  const git = (...args: string[]) => execFileSync("git", [...gitOptions, ...args], {
+    cwd: root, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 32 * 1024 * 1024, encoding: "utf8",
+  }).split("\0").map((name) => name.replace(/^\n/, "")).filter(Boolean);
+  try {
+    return [...new Set([
+      ...git("diff", "--name-only", "--relative", "--no-renames", "-z", "HEAD", ...scope),
+      ...git("ls-files", "--others", "--exclude-standard", "-z", ...scope),
+      ...(since ? git("log", `--since=${since}`, "--format=", "--name-only", "--relative", "--no-renames", "-z", "HEAD", ...scope) : []),
+    ])].sort();
+  } catch {
+    return undefined;
+  }
+}

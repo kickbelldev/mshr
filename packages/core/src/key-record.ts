@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { KeyMaterial } from "./hash.js";
+import type { FileHashes, KeyMaterial } from "./hash.js";
 import type { Store } from "./store.js";
 
 /**
@@ -16,6 +16,8 @@ export interface KeyRecord {
   reasons: string[];
   /** 지난번에 끝낸 뒤 고쳐진 산출물. 다시 돌 때 이 내용을 지키라고 에이전트에게 알린다. */
   edited?: string[];
+  /** 리뷰(reviewOf): 맡길 때 리뷰할 파일의 내용. 끝난 뒤 바뀌었는지 견준다 (outdated.ts). */
+  reviewed?: FileHashes;
   at: string;
 }
 
@@ -43,9 +45,12 @@ export function listFiles(files: string[]): string {
 }
 
 /** 두 키 재료에서 내용이 다른 입력 파일. */
-export function changedInputs(before: KeyMaterial, after: KeyMaterial): string[] {
-  const was = new Map(before.inputs);
-  const now = new Map(after.inputs);
+export const changedInputs = (before: KeyMaterial, after: KeyMaterial): string[] => changedFiles(before.inputs, after.inputs);
+
+/** 두 목록에서 내용이 다른 파일과, 어떻게 다른지. */
+export function changedFiles(before: FileHashes, after: FileHashes): string[] {
+  const was = new Map(before);
+  const now = new Map(after);
   const files: string[] = [];
   for (const [f, h] of now) {
     if (!was.has(f)) files.push(`${f} (added)`);

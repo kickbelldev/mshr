@@ -5,7 +5,7 @@ import { sha256 } from "./hash.js";
 import { awaitsAnswer, MessageLog, type Message } from "./message-log.js";
 import { activeToken, isDepSatisfied, isRequiredFailure, type NodeState } from "./node-state.js";
 import { currentPlan } from "./plan.js";
-import type { FinishStatus, TimedEvent } from "./events.js";
+import type { AskNews, FinishStatus, TimedEvent } from "./events.js";
 import type { GraphSpec, NodeStatus } from "./types.js";
 import { WorkerLog, type ClientWorker } from "./worker-log.js";
 
@@ -21,7 +21,7 @@ export interface StrayWorker {
 }
 
 /** 승인 노드의 물음. key: 물을 때의 근거. answer: 승인받은 답 (거절은 남기지 않는다: 다시 평가하면 새로 묻는다). */
-export interface Ask {
+export interface Ask extends AskNews {
   id: string;
   key: string;
   answer?: { outputHash: string; summary: string; /** 고른 안의 값 (options.ts). */ result?: unknown };
@@ -293,7 +293,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
       case "ready":
         if (ns.status !== "pending") break;
         Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts });
-        if (e.ask !== undefined) asks.set(e.id, { id: e.ask, key: e.key });
+        if (e.ask !== undefined) asks.set(e.id, { id: e.ask, key: e.key, ...(e.changed ? { changed: e.changed } : {}), ...(e.unchecked ? { unchecked: e.unchecked } : {}) });
         break;
       case "claim": {
         // 리드의 takeover는 실패했거나 누가 쥐고 있던 노드도 가져온다 (이전 배정은 끝난다).

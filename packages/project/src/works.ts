@@ -41,6 +41,8 @@ export interface Work {
   folders: string[];
   /** 이 작업만의 worktree. 있으면 그 저장소의 폴더에서는 여기서 일한다(placesOf). 없으면 맡긴 폴더에서 바로 고친다. */
   trees?: WorkTree[];
+  /** 사용자의 폴더에서 바로 고칠지 worktree로 옮길지 에이전트가 정한다 (worktree-ask.ts). 없으면 사용자가 정한 대로다. */
+  apart?: "auto";
   /** 맡긴 말 */
   text: string;
   /** 맡긴 시각 */
@@ -98,7 +100,7 @@ export const placeOfWork = (work: Work): { cwd: string; graph: string } => (work
 export function readWork(id: string): Work | undefined {
   if (!ID.test(id)) return undefined;
   try {
-    const { project, title, archived, folders, trees, text, at, schedule, limit, graph } = JSON.parse(readFileSync(join(home(), id, "work.json"), "utf8")) as Partial<Work>;
+    const { project, title, archived, folders, trees, apart, text, at, schedule, limit, graph } = JSON.parse(readFileSync(join(home(), id, "work.json"), "utf8")) as Partial<Work>;
     if (typeof text !== "string" || typeof at !== "number" || !Array.isArray(folders) || !folders.length || !folders.every((f) => typeof f === "string")) return undefined;
     return {
       id, folders, text, at,
@@ -106,6 +108,7 @@ export function readWork(id: string): Work | undefined {
       ...(typeof title === "string" && title ? { title } : {}),
       ...(archived === true ? { archived } : {}),
       ...(Array.isArray(trees) && trees.every((tree) => [tree?.repo, tree?.path, tree?.synced].every((v) => typeof v === "string")) ? { trees } : {}),
+      ...(apart === "auto" ? { apart } : {}),
       ...(typeof schedule === "string" ? { schedule } : {}),
       ...(typeof limit === "number" && limit > 0 ? { limit } : {}),
       ...(typeof graph?.root === "string" && typeof graph.name === "string" ? { graph: { root: graph.root, name: graph.name } } : {}),

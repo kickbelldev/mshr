@@ -14,7 +14,8 @@ import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, 
 import { delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { deriveState, endGroup, physical, Store, stopRun, type StopResult } from "@mshr/core";
-import { amendWork, briefOf, findSkill, listProjects, listWorks, makeTrees, newWorkId, placeOfWork, placesOf, readWork, removeWork, resultsOf, saveWork, stateHome, toolAsks, unappliedBrief, workDir, type Project, type ToolAsk, type Work } from "@mshr/project";
+import { amendWork, briefOf, findSkill, listProjects, listWorks, makeTrees, newWorkId, placeOfWork, placesOf, readWork, removeWork, resultsOf, saveWork, stateHome, toolAsks, unappliedBrief, workDir, worktreeAsk, type Project, type ToolAsk, type Work } from "@mshr/project";
+import type { Apart } from "@mshr/settings";
 import type { Env } from "../../lib/env.js";
 import { changedAt } from "../../lib/lines.js";
 import { isAlive, runningNow } from "../../lib/processes.js";
@@ -30,9 +31,10 @@ import { attach, namesOnly } from "./attach.js";
 import { Copies } from "./copies.js";
 import { eventsOf, readLead, saveLead, type Record_ } from "./lead-file.js";
 import { costLine, LeadLog, turnLine, type Talk } from "./log.js";
-import { AGREED, followUp, GO_ON, opening, rerunning } from "./prompts.js";
+import { AGREED, followUp, GO_ON, MOVE_ON, moved, opening, rerunning } from "./prompts.js";
 import { isPending } from "./setup.js";
 import { isUnheard } from "./unheard.js";
+import { whereToWork } from "./where-to-work.js";
 
 export interface Lead extends Omit<Record_, "process" | "session" | "later" | "halted" | "held"> {
   /** working: 돌고 있다. done, failed: 할 말을 마치고 끝났다. stopped: 중간에 멈췄다. */
@@ -53,8 +55,8 @@ export interface Lead extends Omit<Record_, "process" | "session" | "later" | "h
   asking?: ToolAsk[];
 }
 
-/** 새로 맡기는 일. apart: 저장소마다 worktree를 만들어 거기서 고친다. schedule: 이 일을 맡긴 예약. limit: 비용 상한 (달러). */
-interface Ask { project?: string; folders: string[]; agent: AgentName; model?: string; text: string; files?: string[]; apart?: boolean; review?: boolean; skills?: string[]; web?: boolean; makes?: "skill"; schedule?: string; limit?: number }
+/** 새로 맡기는 일. apart: 저장소마다 worktree를 만들어 거기서 고칠지. auto면 리드가 정한다. schedule: 이 일을 맡긴 예약. limit: 비용 상한 (달러). */
+interface Ask { project?: string; folders: string[]; agent: AgentName; model?: string; text: string; files?: string[]; apart?: Apart; review?: boolean; skills?: string[]; web?: boolean; makes?: "skill"; schedule?: string; limit?: number }
 
 /** 멈추라고 한 리드가 하던 대화를 적고 자기가 띄운 명령을 거둘 동안. 넘으면 바로 끝낸다. */
 const LEAD_GRACE_MS = 5000;
@@ -105,6 +107,11 @@ export class Leads {
     return log;
   }
 
+  /** 리드가 worktree로 옮겨 달라고 하고 차례를 마쳤다. 곧 거기서 이어서 시작하므로 쉬는 것이 아니다. 계획을 먼저 보기로 했으면 사용자가 시작하라고 할 때 옮긴다. */
+  private moving(record: Record_): boolean {
+    return !record.review && !record.halted && !!worktreeAsk(record) && !!this.log(record).latest(false).last("ended")?.ok && !this.reached(record);
+  }
+
   private running = (record: Record_) => this.launching.has(record.id) || isAlive(record.process);
 
   private lead(record: Record_, projects?: Project[]): Lead {
@@ -118,7 +125,7 @@ export class Leads {
     const spent = record.limit === undefined ? undefined : this.log(record).whole().spent;
     return {
       ...rest,
-      state: running ? "working" : ended?.ok ? "done" : ended && !halted && !ended.capped ? "failed" : "stopped",
+      state: running || this.moving(record) ? "working" : ended?.ok ? "done" : ended && !halted && !ended.capped ? "failed" : "stopped",
       text: named(record.text),
       said: log.said(running),
       talk: () => [...this.log(record).whole().talk(running), ...later.map((text) => ({ mine: true, text }))].map((one) => ({ ...one, text: named(one.text) })),
@@ -153,9 +160,9 @@ export class Leads {
       rmSync(workDir(id), { recursive: true, force: true });
       throw new Error(say("These skills are no longer here: {names}. Choose again.", { names: gone.join(", ") }));
     }
-    const trees = apart && !makes ? await makeTrees(id, at, await this.env) : [];
+    const trees = apart === true && !makes ? await makeTrees(id, at, await this.env) : [];
     const text = attach(id, asked, files);
-    const work = saveWork({ id, ...(project ? { project } : {}), folders: at, ...(trees.length ? { trees } : {}), text, at: now.getTime(), ...(schedule ? { schedule } : {}), ...(limit && AGENTS[agent].cost ? { limit } : {}) });
+    const work = saveWork({ id, ...(project ? { project } : {}), folders: at, ...(trees.length ? { trees } : {}), ...(apart === "auto" && folders.length && !makes ? { apart } : {}), text, at: now.getTime(), ...(schedule ? { schedule } : {}), ...(limit && AGENTS[agent].cost ? { limit } : {}) });
     this.copies.needSetup(work);
     const base = await treesOf(id, placesOf(work), await this.env, true);
     const record: Record_ = { ...work, agent, model, session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}), ...(web ? { web } : {}), ...(makes ? { makes } : {}), base };
@@ -197,7 +204,7 @@ export class Leads {
     const record = (end || context) && resting();
     if (record) saveLead({ ...record, ...(end ? { end } : {}), ...(context ? { context } : {}) });
     if (record && context) await this.track(id);
-    return !!record && !!end && !record.end && !record.later?.length;
+    return !!record && !!end && !record.end && !record.later?.length && !this.moving(record);
   }
 
   private tracking: Promise<unknown> = Promise.resolve();
@@ -316,8 +323,9 @@ export class Leads {
       const counting = this.count(work.id);
       if (counting) await counting;
       const record = readLead(work.id);
-      if (!record || record.halted || !(record.later?.length || record.held) || this.running(record) || this.reached(record) || this.lead(record).state === "stopped") continue;
+      if (!record || record.halted || !(record.later?.length || record.held || this.moving(record)) || this.running(record) || this.reached(record) || this.lead(record).state === "stopped") continue;
       if (record.later?.length) await this.tell(record, record.later);
+      else if (this.moving(record)) await this.resume(record, MOVE_ON);
       else if (isUnheard(new Store(placeOfWork(record).cwd, placeOfWork(record).graph || null))) await this.resume(record);
       // 도는 동안 msh로 들었다.
       else saveLead({ ...record, held: undefined });
@@ -362,7 +370,7 @@ export class Leads {
       const record = readLead(id);
       if (!record) return { ended: true, left: [] };
       const lead = isAlive(record.process) ? record.process : undefined;
-      if (lead || record.later?.length) saveLead({ ...record, halted: true });
+      if (lead || record.later?.length || worktreeAsk(record)) saveLead({ ...record, halted: true });
       // 리드가 띄운 명령까지 함께 끝낸다 (launch의 detached가 프로세스 그룹을 만든다).
       const gone = !lead || await endGroup(lead.pid, LEAD_GRACE_MS);
       // 끝난 프로세스를 거둘 때까지는 아직 도는 것으로 보인다.
@@ -414,10 +422,12 @@ export class Leads {
     appendFileSync(path, turnLine(said));
     const log = openSync(path, "a");
     try {
-      if (again) await this.copies.renew(record.id);
+      const left = again && await this.copies.renew(record.id);
       // 그 사이 worktree가 바뀌었거나 사용자가 말을 더 했을 수 있다.
       record = readLead(record.id) ?? record;
       const { cwd } = placeOfWork(record);
+      const where = left ? moved(record) : await whereToWork(record, listWorks(WORKS_MAX).flatMap((work) => readLead(work.id, work) ?? []), this.running, env);
+      if (where) prompt = `${prompt}\n\n${where}`;
       const project = projectOf(record);
       const context = project && await openSpan(project, record.context, env);
       const known = resume && record.context?.project === project?.id;
@@ -431,7 +441,7 @@ export class Leads {
       }
       const hooks = await this.hooks(env);
       const args = AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1), ...(context ? [context.dir] : [])], {
-        model: record.model, web: record.web, left: record.limit === undefined ? undefined : record.limit - this.log(record).whole().spent, hooks: hooks[record.agent],
+        cwd, model: record.model, web: record.web, left: record.limit === undefined ? undefined : record.limit - this.log(record).whole().spent, hooks: hooks[record.agent],
       });
       const [program, given] = isPending(this.log(record).whole().setup) ? [process.execPath, [this.starter, "--lead", record.id, record.agent, ...args]] : [record.agent, args];
       const child = spawn(program, given, {

@@ -153,6 +153,8 @@
   "Recent messages": "최근에 나눈 말",
   "Results it builds on": "바탕이 된 결과",
   "Suggested answers": "고를 수 있는 답",
+  "Changed since you were last asked: {files}": "지난번에 물은 뒤 바뀐 파일: {files}",
+  "Not checked as they are now: {files}": "지금 내용으로는 확인하지 못한 파일: {files}",
   "Choose one": "고를 안",
   "Recommended": "추천",
   "Answer, or ask something back": "답하거나 되물어 보세요",

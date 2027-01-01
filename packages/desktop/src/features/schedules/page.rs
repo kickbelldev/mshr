@@ -4,7 +4,7 @@ use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Stateful, Window,
 
 use crate::{
     app::Desk,
-    features::schedules::wire::{Command, Schedule},
+    features::{schedules::wire::{Command, Schedule}, settings::wire::Way},
     lib::{
         parts::{CLOCK, FILE, FOLDER, PENCIL, PROJECT, TOP, TRASH, Hint, button, heading, icon, list, logo, over, plain, scrolled, sheet, small},
         pick,
@@ -98,7 +98,7 @@ impl Desk {
         let doer = works.agents.iter().find(|agent| agent.name == schedule.agent);
         let model = doer.and_then(|agent| agent.models.iter().find(|model| Some(&model.id) == schedule.model.as_ref())).map(|model| model.label.clone()).or(schedule.model.clone());
         let folders = schedule.folders.iter().map(|folder| folder.label.as_ref()).collect::<Vec<_>>().join(", ");
-        let options = [(schedule.apart, say!("Uses a worktree")), (schedule.review, say!("Shows the plan first")), (schedule.web, say!("Looks things up on the web"))];
+        let options = [(schedule.apart == Way::On, say!("Uses a worktree")), (schedule.apart == Way::Auto && !schedule.folders.is_empty(), say!("Agent decides on a worktree")), (schedule.review, say!("Shows the plan first")), (schedule.web, say!("Looks things up on the web"))];
         let facts = div()
             .flex()
             .flex_wrap()

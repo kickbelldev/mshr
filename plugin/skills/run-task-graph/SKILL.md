@@ -7,7 +7,7 @@ description: Plan work as an msh graph before starting when agents can do parts 
 
 A graph saves time only when agents work at the same time. Every agent step costs a start of about half a minute and reads its files anew, so steps that merely follow one another are slower and cost more than one agent doing them. Use a graph when at least one of these holds:
 
-- Two or more parts, each a few minutes of work, can be done side by side.
+- Two or more parts, each more than a minute of work, can be done side by side.
 - There are three or more independent checks, or a check whose failure should send the work back.
 - The user has to approve something on the way, or the work must survive this conversation or be handed over.
 
@@ -17,7 +17,7 @@ If `msh` is not found, run `npm install -g @mshr/cli` (Node.js 24+). This guide 
 
 ## 1. Write the graph
 
-Before you plan, read only what you need to divide the work, such as the list of files and the request. Leave reading the material and writing the results to the steps: what you do before the plan, nobody does at the same time.
+Before you plan, read only what you need to divide the work, such as the list of files and the request. Leave reading the material, working out how to do each part, and writing the results to the steps: what you do before the plan, nobody does at the same time. Once you see which parts stand alone, plan them, even if you could write them all yourself: several files written one after another by you take as long as all of them together, while workers take as long as the longest.
 
 Start with the user's request and completion criteria. For each step, name the evidence, decision, or file the next step will use. Connect those producers and consumers with `needs`. Independent steps can start together. Make each agent node one result that can be checked by itself and, if it is wrong, redone by itself. Split by that, not by size or number of files:
 
@@ -109,11 +109,13 @@ When `msh wait` reports `agent node ready`, claim every ready task and start all
 msh next --all --client codex --json
 ```
 
-If your client starts only a few workers at a time, add `--limit <free slots>`. If you are about to do a ready step yourself while others are ready too, hand the others out first. Doing ready steps one after another yourself gives up what the graph was for.
+If your client starts only a few workers at a time, add `--limit <free slots>`. If more steps are ready than you have slots, do one of the rest yourself once the workers have started. Hand out first, then work: doing ready steps one after another yourself gives up what the graph was for.
+
+While workers run, do not do their steps a second time or write extra tests of their results. Their checks and the review in the graph do that. If you think a check is missing, add it to the graph.
 
 For one named worker assignment, use `msh next review --client codex --json`. Read `task.dispatch` to start its worker. If `review` is unavailable, the command returns `task: null`. Omit the ID to take the next eligible node.
 
-Start a separate worker for each returned task in the same turn. In Codex pass `dispatch.message` and `dispatch.task_name` verbatim (the message is short: the worker prints its whole task with the command in it) and use the agent, model, and reasoning effort fields supported by the spawn tool. Other supported clients are `claude-code`, `antigravity`, and `t3code`. Follow [the client dispatch instructions](references/clients.md) for the exact payload and wake-up behavior.
+Start a separate worker for each returned task in the same turn. In Codex pass `dispatch.message`, `dispatch.task_name` and `dispatch.fork_turns` verbatim (the message is short: the worker prints its whole task with the command in it) and use the agent, model, and reasoning effort fields supported by the spawn tool. Other supported clients are `claude-code`, `antigravity`, and `t3code`. Follow [the client dispatch instructions](references/clients.md) for the exact payload and wake-up behavior.
 
 Each worker gets its instruction, the results it needs, and its exact `msh done` and `msh fail` commands from msh. It records its summary or reason using the supplied project, graph, and claim. For structured results, write the requested file and include `--result-file` as instructed. Downstream nodes consume the recorded result. If the worker returns without recording it, check `msh status` and complete the still-claimed assignment with its original command and result. If no slots are free, run `msh wait`: it leaves out the ready nodes you did not claim until one of your workers ends. While slots are free, claim again before waiting.
 
@@ -140,6 +142,8 @@ When the user should pick one of several drafts or plans, add `options` (a list,
 ```
 
 Show the user every option. Record the one they picked with `--option`, and never pick for them, even the recommended one. If they want none of them, reject with their reason.
+
+List the files each check reads in `inputs`. Before asking, msh repeats the checks and `review:` steps whose files changed since they passed, so a finished check may run again or a review may be handed out again. An approval also covers the `inputs` of the commands that follow it: when one of those files changes, msh asks again instead of running the command. Tell the user which files `changed since the user was last asked` or were `not checked as they are now`.
 
 If anything before the node runs again, the approval no longer counts and msh asks again, even when the summaries are the same. An answer to an old question is refused.
 

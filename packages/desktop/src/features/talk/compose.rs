@@ -9,7 +9,7 @@ use crate::{
     features::{
         projects::{Next, wire::{Folder, Project}},
         schedules,
-        settings::wire::Settings,
+        settings::wire::{Settings, Way},
         skills::wire::Skill,
         talk::{attach::{Attached, accept_pastes}, wire::{Command, Model, Started}},
     },
@@ -49,6 +49,7 @@ enum Choosing {
     Folders,
     Agent,
     Skills,
+    Apart,
     Limit,
 }
 
@@ -68,8 +69,8 @@ pub struct Composer {
     skills: Option<BTreeSet<SharedString>>,
     /// 일이 아니라 새 스킬을 써 달라는 요청이다.
     teaching: bool,
-    /// 내 폴더는 그대로 두고 사본에서 고친다. 손대지 않았으면 설정을 따른다.
-    apart: Option<bool>,
+    /// 내 폴더 대신 worktree에서 고친다. 손대지 않았으면 설정을 따른다.
+    apart: Option<Way>,
     /// 계획을 먼저 보고 시작한다. 손대지 않았으면 설정을 따른다.
     review: Option<bool>,
     /// 웹에서 찾아보아도 된다. 손대지 않았으면 폴더 없이 하는 일에만 허락한다.
@@ -233,7 +234,7 @@ impl Desk {
         self.schedules.timed() && !self.talk.composer.teaching
     }
 
-    fn apart(&self) -> bool {
+    fn apart(&self) -> Way {
         self.talk.composer.apart.unwrap_or(self.settings().apart)
     }
 
@@ -307,7 +308,7 @@ impl Desk {
         self.talk.composer.sending = true;
         self.talk.composer.error = None;
         let (model, files) = (self.model().map(|model| model.id.clone()), self.unsent_files(&self.talk.composer.key).to_vec());
-        let (apart, review, web) = (self.apart() && !teaching, self.review() && !teaching, self.web());
+        let (apart, review, web) = (if teaching { Way::Off } else { self.apart() }, self.review() && !teaching, self.web());
         let limit = self.limit();
         let skills = if teaching { vec![] } else { self.chosen_skills() };
         match when {
@@ -494,7 +495,8 @@ impl Desk {
         let line = || div().flex().items_start().gap(px(9.)).pl(px(4.)).text_size(px(13.)).line_height(px(19.5));
         // 사본을 만들 수 없는 폴더만 쓰면 고를 것이 없다. 아직 모르면 만들 수 있는 것으로 보인다. 그동안에는 보낼 수 없다.
         let (copied, direct): (Vec<&Folder>, Vec<&Folder>) = used.iter().partition(|folder| folder.apart || !works.known);
-        let apart = self.apart() && !copied.is_empty() && !teaching;
+        let apart = if copied.is_empty() || teaching { Way::Off } else { self.apart() };
+        let place = (!copied.is_empty() && !teaching).then(|| self.apart_chip(copied.len() > 1, open(Choosing::Apart), theme, cx).into_any_element());
         let option = |id: &'static str, on: bool, text: &'static str, flip: fn(&mut Self)| {
             let press = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
                 flip(this);
@@ -502,7 +504,7 @@ impl Desk {
             });
             line().id(id).cursor_pointer().on_click(press).child(check(on, theme).mt(px(2.))).child(text)
         };
-        let direct = (apart && !direct.is_empty()).then(|| {
+        let direct = (apart == Way::On && !direct.is_empty()).then(|| {
             let names = direct.iter().map(|folder| folder.label.as_ref()).collect::<Vec<_>>().join(", ");
             let text = if direct.len() == 1 { say!("{folder} has no Git commits, so files there change right away.", folder = names) } else { say!("{folders} have no Git commits, so files there change right away.", folders = names) };
             line().text_size(px(12.5)).text_color(theme.muted).child(text)
@@ -515,19 +517,9 @@ impl Desk {
             .gap_y(px(8.))
             .min_h(px(28.))
             .text_color(theme.muted)
+            .children(place)
             .when(!teaching, |this| {
-                this.when(!copied.is_empty(), |this| {
-                    this.child(option("apart", apart, match (self.settings().confirm, copied.len() > 1) {
-                        (true, true) => say!("Keep my folders as they are until I apply the result"),
-                        (true, false) => say!("Keep my folder as it is until I apply the result"),
-                        (false, true) => say!("Keep my folders as they are until the work is done, then apply the result"),
-                        (false, false) => say!("Keep my folder as it is until the work is done, then apply the result"),
-                    }, |this| {
-                        let on = !this.apart();
-                        this.talk.composer.apart = Some(on);
-                    }))
-                })
-                .child(option("review", self.review(), say!("Show me the plan before starting"), |this| {
+                this.child(option("review", self.review(), say!("Show me the plan before starting"), |this| {
                     let on = !this.review();
                     this.talk.composer.review = Some(on);
                 }))
@@ -562,13 +554,65 @@ impl Desk {
                         say!("The agent reads these folders and writes a draft. No agent uses it until you read it and save it.")
                     } else if self.loose(works) {
                         say!("The app keeps the files this makes. Look at them when it is done, then save them where you want. The agent runs commands through msh without asking first, and keeps working when you close the app.")
-                    } else if apart {
+                    } else if apart == Way::Auto {
+                        say!("The agent works in these folders, or in a worktree if it decides to make one, and runs commands through msh without asking first. It keeps working when you close the app.")
+                    } else if apart == Way::On {
                         say!("The agent works in a separate worktree and runs commands through msh without asking first. It keeps working when you close the app.")
                     } else {
                         say!("The agent edits files in these folders and runs commands through msh without asking first. It keeps working when you close the app.")
                     },
                 ))),
         )
+    }
+
+    /// 내 폴더를 바로 고칠지 worktree에서 고칠지. several: worktree를 만들 수 있는 폴더가 여럿이다.
+    fn apart_chip(&self, several: bool, open: bool, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let called = |way| match way {
+            Way::Auto => say!("Agent decides on a worktree"),
+            Way::On => say!("Uses a worktree"),
+            Way::Off => say!("Changes my folder directly"),
+        };
+        let about = |way| match (way, self.settings().confirm, several) {
+            (Way::Auto, ..) => say!("When the agent decides, it works in your folder for questions and small changes, and makes a worktree for large ones."),
+            (Way::On, true, true) => say!("Keep my folders as they are until I apply the result"),
+            (Way::On, true, false) => say!("Keep my folder as it is until I apply the result"),
+            (Way::On, false, true) => say!("Keep my folders as they are until the work is done, then apply the result"),
+            (Way::On, false, false) => say!("Keep my folder as it is until the work is done, then apply the result"),
+            (Way::Off, ..) => say!("Changes show up in your folder as they are made."),
+        };
+        div()
+            .relative()
+            .child(
+                chip("apart", theme)
+                    .h(px(28.))
+                    .mx(px(-5.))
+                    .child(called(self.apart()))
+                    .child(icon(CHEVRON, 14., 2., theme.faint))
+                    .when(!open, |this| this.on_click(cx.listener(|this, _, _, cx| this.unfold_menu(Choosing::Apart, cx)))),
+            )
+            .when(open, |this| {
+                let rows = [Way::Auto, Way::On, Way::Off].into_iter().enumerate().map(|(n, way)| {
+                    let on = self.apart() == way;
+                    menu_item(("apart", n), theme)
+                        .items_start()
+                        .whitespace_normal()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .line_height(px(18.))
+                                .child(div().text_color(theme.ink).when(on, |this| this.font_weight(FontWeight::SEMIBOLD)).child(called(way)))
+                                .child(div().text_size(px(12.)).text_color(theme.muted).child(about(way))),
+                        )
+                        .when(on, |this| this.child(icon(CHECK, 14., 2.4, theme.ink).mt(px(2.))))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.talk.composer.apart = Some(way);
+                            this.talk.composer.choosing = None;
+                            cx.notify();
+                        }))
+                }).collect::<Vec<_>>();
+                this.child(deferred(menu("apart-menu", theme).absolute().bottom(px(32.)).left(px(-5.)).w(px(330.)).on_mouse_down_out(Self::closing(cx)).children(rows)))
+            })
     }
 
     /// 얼마가 들면 멈출지 고르는 단추. 정하지 않은 것이 기본이라 눈에 띄지 않게 둔다.

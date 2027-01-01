@@ -51,7 +51,9 @@ Before running a node, msh computes a key from its definition, the content of it
 - A `run` node's output is its exit code and log, or only the exit code with `fingerprint: exit`. An agent node's output is the summary it was finished with, plus the state of the project's files as Git sees them.
 - If an input file changes while a `run` node is running, the result is recorded but not cached.
 - With `outputs`, the content of the produced files counts as output too. If those files were deleted or edited, a `run` node runs again. An agent would not write the same files twice, so edits to an agent node's files are kept as its result and only the later nodes run again. When the agent does run again for another reason, its prompt names the edited files and asks it to keep the edits. The cache doesn't store or restore the files themselves.
-- Approvals are never cached. If a node before the approval runs again, msh asks the user again, even if the output is the same. If a file listed in `inputs` or `outputs` of the approval or a node before it changes while the question is open, the approval isn't recorded: msh runs the commands that list that file again, then asks again.
+- Approvals are never cached. If a node before the approval runs again, msh asks the user again, even if the output is the same. A passed check, a review and an approval all count only for the files as they were:
+  - Before asking, msh repeats the checks and `review:` steps whose files changed since they ran. Finished agent work isn't handed out again.
+  - An approval covers the files listed in `inputs` or `outputs` of the approval and the nodes before it, the files a review looked at, and the `inputs` of the commands that follow it. If one of them changes before the user answers, the approval isn't recorded and msh asks again. If one changes later, the approved command doesn't start until the user approves again. Changes made by the approved commands themselves don't count.
 
 `msh why <id>` shows why a node ran or used its cached result.
 
@@ -97,7 +99,7 @@ Everything is in files under `.mshr/` in your project. There is no database.
 | `cache/` | Cached results |
 | `graphs/<name>/` | The same files for each named graph (`msh -g <name>`) |
 
-Work started in the desktop app is the exception: its files are in `~/.local/state/mshr/works/<id>/`, and `msh -g @<id>` opens it from any folder. By default the app also gives each piece of work its own Git worktree there, starting from your folder as it is. If the project has a setup command for that folder, such as `pnpm install`, the app runs it in the new worktree before the agent starts. Your folder changes only when you apply the result or put it on a branch.
+Work started in the desktop app is the exception: its files are in `~/.local/state/mshr/works/<id>/`, and `msh -g @<id>` opens it from any folder. By default the agent decides where to work: a question or a small change happens right in your folder, and a larger one in a Git worktree of its own, starting from your folder as it is. You can also choose always or never. If the project has a setup command for that folder, such as `pnpm install`, the app runs it in the new worktree before the agent starts. Work done in a worktree reaches your folder only when you apply it, or you can put it on a branch.
 
 Because the state comes from the log, you can pick up with `msh run` after a crash. The next worker first ends any commands the old one left behind (on Windows, msh doesn't track these, and inside a macOS sandbox it can't verify them, so it leaves them running).
 

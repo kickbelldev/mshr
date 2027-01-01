@@ -188,6 +188,14 @@ describe("sceneOf", () => {
     expect(folds("출시")).toMatchObject({ "Blocked by": "검사" });
   });
 
+  it("says with an approval which files changed since the last question, and which were not checked as they are", () => {
+    const ask = (extra: Partial<MapNode>) => sceneOf(map([node("승인", "user", { kind: "approval", ask: "a1", ...extra })]), at, look(), lead()).map!.asks[0]!.context;
+    expect(ask({})).toEqual([]);
+    const told = JSON.stringify(ask({ changed: ["a.js", "b.js"], unchecked: ["c.js"] }));
+    expect(told).toContain("Changed since you were last asked: a.js, b.js");
+    expect(told).toContain("Not checked as they are now: c.js");
+  });
+
   it("writes what the app reads", async () => {
     // 표로 묶인 작업의 물음은 카드가 없어 아래쪽 칸으로 간다. src/features/map/wire.rs의 테스트가 이 파일을 읽는다.
     const channels = ["이메일", "푸시", "문자", "앱"].flatMap((name) => [

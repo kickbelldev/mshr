@@ -30,11 +30,12 @@ interface Agent {
   /**
    * 처음이면 session은 앱이 정한 번호, 이어 갈 때는 에이전트가 알려 준 번호. 시킬 말은 표준 입력으로 준다.
    * model: 사용자가 고른 모델. 없으면 에이전트의 설정을 따른다.
+   * cwd: 시작하는 폴더. Codex는 이어 갈 때 처음 시작한 폴더를 따르므로 따로 알려야 worktree로 옮겨 간다.
    * dirs: 시작하는 폴더 말고도 읽고 고칠 폴더 (지도의 기록이 있는 작업의 폴더, 함께 일할 다른 저장소).
    * left: 이번에 쓸 수 있는 비용 (달러). 넘으면 에이전트가 스스로 멈춘다.
    * hooks: 연결된 도구를 쓰기 전에 사용자에게 묻는 훅 (tool-hook.ts).
    */
-  args(session: string, resume: boolean, dirs: string[], more: { model?: string; web?: boolean; left?: number; hooks?: string }): string[];
+  args(session: string, resume: boolean, dirs: string[], more: { cwd: string; model?: string; web?: boolean; left?: number; hooks?: string }): string[];
   /** 그 대화에 든 비용을 모델을 부르지 않고 묻는 법. 비용을 알려 주는 에이전트에만 있고, 그런 에이전트에게만 상한을 정할 수 있다. */
   cost?: (session: string, cwd: string, env: NodeJS.ProcessEnv) => Promise<number | undefined>;
   /** 지금 고를 수 있는 모델. 알 수 없으면 비어 있고, 그때는 고르지 않고 맡긴다. */
@@ -94,7 +95,7 @@ export const AGENTS: Record<AgentName, Agent> = {
         return [];
       }
     },
-    args: (session, resume, dirs, { model, web, hooks }) => ["exec", "--json", ...(model ? ["-m", model] : []), ...(web ? ["-c", `web_search="live"`] : []), ...(hooks ? ["-c", hooks] : []), "--skip-git-repo-check", "-c", "allow_login_shell=false", "--sandbox", "workspace-write", ...dirs.flatMap((dir) => ["--add-dir", dir]), ...(resume ? ["resume", session, "-"] : ["-"])],
+    args: (session, resume, dirs, { cwd, model, web, hooks }) => ["exec", "--json", "-C", cwd, ...(model ? ["-m", model] : []), ...(web ? ["-c", `web_search="live"`] : []), ...(hooks ? ["-c", hooks] : []), "--skip-git-repo-check", "-c", "allow_login_shell=false", "--sandbox", "workspace-write", ...dirs.flatMap((dir) => ["--add-dir", dir]), ...(resume ? ["resume", session, "-"] : ["-"])],
     read(event) {
       if (event.type === "thread.started") return [{ kind: "session", id: event.thread_id }];
       if (event.type === "turn.completed") return [{ kind: "ended", ok: true }];

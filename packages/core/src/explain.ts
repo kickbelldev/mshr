@@ -1,5 +1,5 @@
 import { mshCommand } from "./commands.js";
-import { approvalBasis } from "./approval.js";
+import { approvalBasis, holds } from "./approval-files.js";
 import { cacheLookup } from "./cache-reuse.js";
 import { editedSince } from "./hand-edits.js";
 import type { KeyMaterial } from "./hash.js";
@@ -157,7 +157,7 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
     const upstream = (node.needs ?? []).filter(mayRun);
     if (upstream.length > 0) reasons.push(`${upstream.join(", ")} will run again first; the user is then asked again`);
     else if (edited.length > 0) reasons.push(...editedWhy);
-    else if (ask?.answer && approvalBasis(store.root, state, id).key === ask.key) upToDate = true;
+    else if (ask?.answer && holds(store, state, id, ask, approvalBasis(store, state, id))) upToDate = true;
     else reasons.push("the user has not approved its current state");
   } else {
     const lookup = cacheLookup(store, state, id, resolveNodeRunner(graph, node));
