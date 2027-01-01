@@ -4,6 +4,7 @@ mod attach;
 mod chat;
 mod compose;
 mod dock;
+mod rerun;
 mod said;
 pub mod wire;
 
@@ -18,6 +19,7 @@ use crate::{
 };
 use attach::Attached;
 use compose::{BOOKING, Composer};
+use wire::Weighed;
 
 pub use dock::{GAP, tag};
 
@@ -35,6 +37,8 @@ pub struct State {
     brief: bool,
     /// 닿은 비용 상한을 얼마로 올릴지 고르는 목록을 펼쳤다.
     raising: bool,
+    /// 다시 돌릴지 묻고 있다.
+    rerunning: Option<Weighed>,
     chat_scroll: ScrollHandle,
     report_scroll: ScrollHandle,
     /// 아래쪽 칸의 높이. 처음 그리기 전에는 0이다.
@@ -52,6 +56,7 @@ impl State {
             taking: None,
             brief: false,
             raising: false,
+            rerunning: None,
             chat_scroll: ScrollHandle::new(),
             report_scroll: ScrollHandle::new(),
             dock_height: 0.,
@@ -62,6 +67,7 @@ impl State {
     pub fn restart(&mut self) {
         self.brief = false;
         self.raising = false;
+        self.rerunning = None;
         self.report_scroll.set_offset(Point::default());
         self.taking = None;
     }

@@ -140,7 +140,7 @@ export { beginRun, installPlan, requestWorker, workerPid } from "./lifecycle.js"
 export { currentPlan, validPlanId } from "./plan.js";
 export { readCursor } from "./cursor.js";
 export { pollWait, runOutcome, touchedSince } from "./wait.js";
-export { addQuestion, questionState, applyEdits, previewEdits, editTeam, updateBudget, type ReleasedClaim } from "./graph-edits.js";
+export { addQuestion, questionState, applyEdits, previewEdits, rerunImpact, editTeam, updateBudget, type ReleasedClaim, type RerunImpact } from "./graph-edits.js";
 export { workerStatus } from "./worker-file.js";
 export { CLIENT_TIERS, MODEL_TIERS, modelChoice, runnerModelEnv, type ModelChoice, type ModelTier } from "./model.js";
 export { claimForClient, claimOneForClient, clientFinishHint, clientGuide, clientMoreHint, clientWaitHint, clientWorking, parseSubagent, pickSubagent, startedFor, stopEarlierWorker, stoppedByUser, stopReleasedWork, subagentTitle, type SubagentChoice, type SubagentMap, type ClaimedClientTask, type DispatchedClientTask, STEP_AGENT_INSTRUCTIONS, type ClaimForClientOptions, type ClientConnector, type ClientTask, type DispatchContext, type PluginFolder } from "./client.js";

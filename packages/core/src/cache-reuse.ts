@@ -55,15 +55,30 @@ function currentKey(store: Store, state: GraphState, id: string, runner: Resolve
   return { isolated, material, key: keyOf(material), approved: given.direct.length + given.through.length > 0 };
 }
 
+/**
+ * 끝난 결과를 남겨 두었다가 다시 쓰는 노드인가.
+ * run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
+ * 승인받은 일(배포, 머지)은 다르다: 승인 한 번은 성공 한 번까지만 허락한 것이라, 그 승인이 그대로면 다시 실행하지 않는다.
+ */
+const keepsResult = (node: NodeSpec, approved: boolean): boolean => node.agent !== undefined || node.inputs !== undefined || approved;
+
+/** reset의 노드들을 다시 평가할 때, 앞의 결과가 그대로여도 다시 도는 노드인가. 다시 물을 승인으로 하던 일은 새 승인으로 다시 한다. */
+export function alwaysRuns(state: GraphState, id: string, reset: ReadonlySet<string>): boolean {
+  const graph = state.graph!;
+  const node = graph.nodes[id]!;
+  const { direct, through } = approvalsFor(state, id);
+  const approvals = [...direct, ...through];
+  const approved = approvals.length > 0 && !approvals.some(([approval]) => reset.has(approval));
+  return !keepsResult(node, approved) || isolatedReviewPossible(graph, node, resolveNodeRunner(graph, node));
+}
+
 /** 노드의 실행 캐시 적중 여부와 재사용 불가 이유를 계산한다 (엔진과 남은 일 판정이 같이 쓴다). */
 export function cacheLookup(store: Store, state: GraphState, id: string, runner: ResolvedRunner | null): CacheLookup {
   const graph = state.graph!;
   const node = graph.nodes[id]!;
   const { isolated, material, key, approved } = currentKey(store, state, id, runner);
-  // run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
-  // 승인받은 일(배포, 머지)은 다르다: 승인 한 번은 성공 한 번까지만 허락한 것이라, 그 승인이 그대로면 다시 실행하지 않는다.
   const forced = state.nodes.get(id)?.force === true;
-  const cacheable = material.reviewTarget !== null && (node.agent !== undefined || node.inputs !== undefined || approved);
+  const cacheable = material.reviewTarget !== null && keepsResult(node, approved);
   const hit = cacheable && !forced ? store.cacheGet(key) : null;
   let reuseIssue: string | undefined;
   if (isolated) reuseIssue = "the reviewer may receive an isolated worktree with a different Git baseline";

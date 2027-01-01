@@ -44,7 +44,7 @@ export interface Look {
 
 /** 작업 종류의 그림: 선으로 그린 아이콘(path)이나 실행하는 쪽의 로고(svg). */
 interface Mark { icon?: string; logo?: string; label: string }
-interface Row {
+export interface Row {
   id: string; title: string; mono: boolean;
   tone: Phase; look: string; icon: string;
   mark: Mark; by?: string; note: string;
@@ -150,6 +150,12 @@ function rowOf(n: Task, now: number): Row {
     // 표의 좁은 칸에도 들어가게 짧게. 무엇을 답할지는 물음에 있다.
     note: status.phase === "user" ? say("needs you") : noteOf(n, now),
   };
+}
+
+/** 지도 밖에서 이 태스크들을 부를 때의 줄. 지도에서와 같은 이름과 그림이다. */
+export function rowsOf(data: MapData, ids: string[]): Row[] {
+  const rows = new Map(withTaskLabels(data).nodes.map((n) => [n.id, n] as const));
+  return ids.flatMap((id) => { const n = rows.get(id); return n ? [rowOf(n, data.duration)] : []; });
 }
 
 const written = (n: MapNode, text: string) => (n.kind === "run" ? plain(text) : blocksOf(text));

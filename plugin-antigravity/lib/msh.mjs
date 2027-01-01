@@ -21063,12 +21063,13 @@ function currentKey(store, state, id, runner) {
   const material = given.through.length > 0 ? { ...base, approvals: given.through } : base;
   return { isolated, material, key: keyOf(material), approved: given.direct.length + given.through.length > 0 };
 }
+var keepsResult = (node2, approved) => node2.agent !== void 0 || node2.inputs !== void 0 || approved;
 function cacheLookup(store, state, id, runner) {
   const graph = state.graph;
   const node2 = graph.nodes[id];
   const { isolated, material, key, approved } = currentKey(store, state, id, runner);
   const forced = state.nodes.get(id)?.force === true;
-  const cacheable = material.reviewTarget !== null && (node2.agent !== void 0 || node2.inputs !== void 0 || approved);
+  const cacheable = material.reviewTarget !== null && keepsResult(node2, approved);
   const hit = cacheable && !forced ? store.cacheGet(key) : null;
   let reuseIssue;
   if (isolated)

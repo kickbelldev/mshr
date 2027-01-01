@@ -1,0 +1,48 @@
+{
+ "weighed": {
+  "ids": [
+   "rules"
+  ],
+  "groups": [
+   {
+    "label": "Asks for your approval again",
+    "rows": [
+     {
+      "id": "ok",
+      "title": "규칙 승인",
+      "mono": false,
+      "tone": "done",
+      "look": "done",
+      "icon": "m5 12 4 4L19 6",
+      "mark": {
+       "icon": "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM5 20a7 7 0 0 1 14 0",
+       "label": "Approval"
+      },
+      "note": "done"
+     }
+    ]
+   },
+   {
+    "label": "Runs again if a result before it changes",
+    "rows": [
+     {
+      "id": "test",
+      "title": "test",
+      "mono": true,
+      "tone": "done",
+      "look": "done",
+      "icon": "m5 12 4 4L19 6",
+      "mark": {
+       "icon": "M5 7l5 5-5 5M12.5 18H20",
+       "label": "Task"
+      },
+      "note": "done"
+     }
+    ],
+    "more": "and 1 more"
+   }
+  ],
+  "title": "Run “규칙 정하기” again?",
+  "kept": "Results kept as they are: 1"
+ }
+}

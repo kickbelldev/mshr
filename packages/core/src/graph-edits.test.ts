@@ -1,11 +1,12 @@
 import { claimNext, completeAgent } from "./agent.js";
+import { answerApproval } from "./approval.js";
 import type { PatchOp } from "./types.js";
 import { runWorker } from "./engine.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { addQuestion, applyEdits, previewEdits, questionState, updateBudget } from "./graph-edits.js";
+import { addQuestion, applyEdits, previewEdits, questionState, rerunImpact, updateBudget } from "./graph-edits.js";
 import { beginRun, installPlan } from "./lifecycle.js";
 import { readCursor } from "./cursor.js";
 import { deriveState } from "./state.js";
@@ -115,4 +116,70 @@ it("previews spec-only assignments and rejects the same invalid graph as apply",
   const invalid: PatchOp[] = [{ op: "rewire", id: "a", needs: ["a"] }];
   expect(() => previewEdits(store.events(), invalid, store)).toThrow(/cycle/);
   expect(() => applyEdits(store, invalid)).toThrow(/cycle/);
+});
+
+it("tells what a rerun asks again, runs again for sure, and runs again only if a result changes", async () => {
+  installPlan(store, {
+    version: 1,
+    nodes: {
+      write: { run: "echo write", inputs: [] },
+      format: { run: "echo same", inputs: [], needs: ["write"] },
+      check: { run: "echo check", needs: ["write"] },
+      broken: { run: "exit 1", inputs: [], needs: ["write"], optional: true },
+      confirm: { approve: "Publish?", needs: ["write"] },
+      review: { agent: "review", needs: ["write"] },
+      later: { run: "echo later", needs: ["review"] },
+      docs: { run: "echo docs" },
+    },
+  }, "plan.yaml");
+  beginRun(store);
+  await runWorker(store);
+  const ask = deriveState(store.events()).asks.get("confirm")!.id;
+  answerApproval(store, "confirm", { ask, approved: true, text: "yes" });
+  claimNext(store, { only: "review" });
+
+  const events = store.events();
+  expect(rerunImpact(events, ["write"])).toEqual({ asks: ["confirm"], again: ["check", "broken", "review"], maybe: ["format"], kept: ["docs"] });
+  expect(rerunImpact(events, ["write", "check"])).toMatchObject({ again: ["broken", "review"], kept: ["docs"] });
+  expect(rerunImpact(events, ["docs"])).toMatchObject({ asks: [], again: [], maybe: [] });
+  expect(() => rerunImpact(events, ["nope"])).toThrow();
+  expect(store.events()).toEqual(events);
+
+  // 말한 대로 되는가. 다시 돌린 결과가 같으므로 format은 돌지 않는다.
+  const from = events.length;
+  applyEdits(store, [{ op: "rerun", id: "write" }]);
+  await runWorker(store);
+  const ran = store.events().slice(from).flatMap((e) => (e.type === "start" ? [e.id] : []));
+  expect(ran.sort()).toEqual(["broken", "check", "write"]);
+  const after = deriveState(store.events());
+  expect(["format", "confirm", "review", "docs"].map((id) => after.nodes.get(id)!.status)).toEqual(["cached", "ready", "ready", "succeeded"]);
+});
+
+it("leaves a task the user stopped out of what a rerun starts", () => {
+  installPlan(store, { version: 1, nodes: { a: { run: "echo a" }, b: { run: "sleep 9", needs: ["a"] }, c: { run: "sleep 9", needs: ["a"], inputs: [] } } }, "plan.yaml");
+  store.append({ type: "finish", id: "a", status: "succeeded", key: "k" });
+  for (const id of ["b", "c"]) store.append({ type: "start", id, key: id });
+  store.append({ type: "stop", ids: ["b"], by: "user" });
+  expect(rerunImpact(store.events(), ["a"])).toEqual({ asks: [], again: [], maybe: ["c"], kept: [] });
+});
+
+it("runs an approved command again only when its approval is asked again", async () => {
+  installPlan(store, {
+    version: 1,
+    nodes: {
+      build: { run: "echo build" }, confirm: { approve: "Deploy?", needs: ["build"] },
+      notes: { run: "echo notes" }, deploy: { run: "echo deploy", needs: ["confirm", "notes"] },
+    },
+  }, "plan.yaml");
+  beginRun(store);
+  await runWorker(store);
+  answerApproval(store, "confirm", { ask: deriveState(store.events()).asks.get("confirm")!.id, approved: true, text: "yes" });
+  await runWorker(store);
+  expect(rerunImpact(store.events(), ["build"])).toEqual({ asks: ["confirm"], again: ["deploy"], maybe: [], kept: ["notes"] });
+  expect(rerunImpact(store.events(), ["notes"])).toEqual({ asks: [], again: [], maybe: ["deploy"], kept: ["build", "confirm"] });
+
+  const from = store.events().length;
+  applyEdits(store, [{ op: "rerun", id: "notes" }]);
+  await runWorker(store);
+  expect(store.events().slice(from).flatMap((e) => (e.type === "start" ? [e.id] : []))).toEqual(["notes"]);
 });

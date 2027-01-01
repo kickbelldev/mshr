@@ -6,7 +6,7 @@ import type { Actions, App, Replied } from "../../app.js";
 import type { Place } from "../../entities/work/place.js";
 import { haltOf } from "../../entities/work/state.js";
 import { say } from "../../lib/words.js";
-import { sceneOf, type Look, type Scene } from "./scene.js";
+import { rowsOf, sceneOf, type Look, type Scene } from "./scene.js";
 
 export type MapOutput = { scene: Scene } | Replied;
 export interface MapCommands {
@@ -66,6 +66,7 @@ export function mapFeature({ here, leads, send, paint }: App<MapOutput>, call: (
     },
     /** 고른 태스크 */
     picked: () => (look.picked ? here.map?.nodes.find((n) => n.id === look.picked!.id) : undefined),
+    rows: (ids: string[]) => (here.map ? rowsOf(here.map, ids) : []),
     draw() {
       const { lead, run, map } = here;
       const draft = lead && here.draftOf(lead);
