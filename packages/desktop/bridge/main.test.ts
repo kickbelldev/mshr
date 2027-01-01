@@ -230,7 +230,8 @@ say({ type: "result", is_error: false, result: "done" });
   const scene = () => window.heard.findLast((one) => one.scene)?.scene;
   const answers = () => readFileSync(join(home, "shop", "answers"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   await vi.waitFor(() => expect(scene()?.request.asks).toMatchObject([{ kind: "tool", tool: { service: "Mail", name: "send", given: [{ name: "to", value: "lead" }], lasting: false } }]), 10_000);
-  expect(window.heard.findLast((one) => one.desk)!.desk.groups[0]).toMatchObject({ title: "Needs you", works: [{ detail: "Wants to use a tool: Mail" }] });
+  // 왼쪽 목록은 지도와 따로 온다.
+  await vi.waitFor(() => expect(window.heard.findLast((one) => one.desk)!.desk.groups[0]).toMatchObject({ title: "Needs you", works: [{ detail: "Wants to use a tool: Mail" }] }), 5000);
   window.say({ do: "permit", key: scene().request.asks[0].key, as: "no", text: "Only draft it" });
   await vi.waitFor(() => expect(answers()).toEqual([["lead", { behavior: "deny", message: expect.stringContaining("wrote: Only draft it") }]]), 5000);
   await vi.waitFor(() => expect(scene()?.map?.asks).toMatchObject([{ kind: "tool", id: "mail", tool: { given: [{ name: "to", value: "node" }] } }]), 10_000);

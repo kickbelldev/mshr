@@ -24,7 +24,7 @@ export interface StrayWorker {
 export interface Ask {
   id: string;
   key: string;
-  answer?: { outputHash: string; summary: string };
+  answer?: { outputHash: string; summary: string; /** 고른 안의 값 (options.ts). */ result?: unknown };
 }
 
 export interface GraphState {
@@ -344,7 +344,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
           // 다시 실행됐다: 출력이 같아도 아래쪽 승인은 새로 받는다.
           for (const id of asks.keys()) if (askedAfter(graph, id).has(e.id)) asks.delete(id);
           const ask = asks.get(e.id);
-          if (ask && e.status === "succeeded") ask.answer = { outputHash: e.outputHash!, summary: e.summary };
+          if (ask && e.status === "succeeded") ask.answer = { outputHash: e.outputHash!, summary: e.summary, ...(e.result !== undefined ? { result: e.result } : {}) };
           else asks.delete(e.id);
         }
         if (ns.handedBack) {

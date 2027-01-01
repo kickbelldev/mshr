@@ -79,7 +79,7 @@ By default everyone works in the same folder. With `isolation: worktree`, member
 
 Agents can ask questions while they work, with `msh ask`. A question goes to the lead, to the agent working on another node, or to the user. An agent can wait for the answer, or put its node back; msh then hands it out again once there is an answer.
 
-An `approve` node asks the user directly and nothing after it runs until they answer. The user can tell the lead, who records the answer, or answer on the run map. msh can't verify that an answer passed on by the lead really came from the user, so answers given on the run map are recorded separately.
+An `approve` node asks the user directly and nothing after it runs until they answer. It can give the user several options to pick from; the choice becomes the node's result, so later nodes can branch on it. The user can tell the lead, who records the answer, or answer on the run map. msh can't verify that an answer passed on by the lead really came from the user, so answers given on the run map are recorded separately.
 
 In the desktop app, an agent that wants to use a tool you connected to Claude Code or Codex (MCP) waits for your answer before the call runs, unless you already allowed that tool. You can refuse, allow it once, or keep allowing it for that work or project. This is so you see the call first. It is not a sandbox: an agent can also run commands.
 

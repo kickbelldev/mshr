@@ -28,6 +28,8 @@ const put = (file: string, text: string) => writeFileSync(at(file), `${text}\n`)
 const state = () => deriveState(store.events());
 const node = (id: string) => state().nodes.get(id)!;
 const statuses = () => Object.fromEntries([...state().nodes].map(([id, ns]) => [id, ns.status]));
+/** 파일에 대한 경고만. 계획을 어떻게 짰는지에 대한 안내(plan)는 여기서 보지 않는다. */
+const fileWarnings = () => diagnoseGraph(store)!.warnings.filter((w) => w.code !== "plan");
 const why = (id: string) => explainNode(store, state(), id).now;
 /** 이 노드의 에이전트가 시작한 횟수. */
 const runs = (id: string) => store.events().filter((e) => e.type === "start" && e.id === id).length;
@@ -87,11 +89,11 @@ describe("files an agent node made, edited afterwards", () => {
     put("article.md", "my words");
     expect(why("write")).toMatchObject({ upToDate: true, reasons: [expect.stringMatching(/article\.md.*edits are kept/)] });
     expect(why("publish")).toMatchObject({ upToDate: false, reasons: ["write's files were edited after it finished"] });
-    expect(diagnoseGraph(store)!.warnings).toMatchObject([{ code: "output-drift", node: "write", message: expect.stringMatching(/keeps the edits/) }]);
+    expect(fileWarnings()).toMatchObject([{ code: "output-drift", node: "write", message: expect.stringMatching(/keeps the edits/) }]);
     await again();
     expect(why("write").upToDate).toBe(true);
     expect(why("publish").upToDate).toBe(true);
-    expect(diagnoseGraph(store)!.warnings).toEqual([]);
+    expect(fileWarnings()).toEqual([]);
   });
 
   it("asks the user again when the approved files were edited", async () => {

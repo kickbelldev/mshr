@@ -10,7 +10,7 @@ runners:                       # optional: override presets or define your own
   cheap: { command: 'claude -p --model claude-haiku-5-5 --permission-mode acceptEdits < "$MSHR_PROMPT_FILE"', max: 4 }
 nodes:
   impl-parser: { agent: "Implement src/parser.js per SPEC.md section 2. Touch only src/parser.js." }
-  test-parser: { run: "node --test test/parser.test.js", needs: [impl-parser], inputs: ["src/parser.js", "test/parser.test.js"] }
+  test-parser: { run: "node --test test/parser.test.js", needs: [impl-parser], inputs: ["src/parser.js", "test/parser.test.js"], fixes: impl-parser }
   impl-docs:   { agent: "Write docs/usage.md from SPEC.md.", runner: cheap }
   review:      { agent: "Review the combined result.", runner: host, needs: [test-parser, impl-docs] }
 ```
@@ -32,14 +32,14 @@ A headless agent can ask you, the user or another running step, and answer them,
 
 ## How to split work for runners
 
-- One agent node per independent piece of work, each owning **disjoint files** (they share the working directory). Say which files it may touch.
-- Follow each agent node with its own `run` check (tests, typecheck) so failures are caught per piece and only that piece is redone.
+- One agent node per result that can be checked and redone by itself. Nodes that run side by side own **disjoint files** (they share the working directory). Say which files each may touch.
+- Follow each agent node with its own `run` check (tests, typecheck) with `fixes`, so only the piece that fails is redone, and right away. Each check looks only at its own piece: a full suite fails on the others' unfinished work.
 - Put integration work (wiring modules together, final review) in a later node that `needs` the checks.
 - Use a cheaper model for simple nodes: give the node `model: fast` (or `deep` for hard ones, or a model name). The `claude` and `codex` presets pass it on (`fast` is haiku or low reasoning effort, `deep` is opus or high); your own runners get `$MSHR_MODEL_TIER` and `$MSHR_MODEL`. Changing a node's model reruns it. The map shows each agent node's runner and model.
 - A headless agent cannot search the web unless its node has `web: true` (`msh add --web`). The presets then open it: `claude` gets `WebSearch` and `WebFetch`, `codex` searches live. Your own runners get `$MSHR_WEB` (`1` or empty); for Claude Code add `${MSHR_WEB:+,WebSearch,WebFetch}` at the end of its `--allowedTools`. Set it only on the nodes that look things up, and keep those apart from nodes that change code: a web page can carry instructions aimed at the agent. If `msh plan` says it has no effect, the user turned the web off in the mshr app: do not work around it.
 - Nodes with `skills` get readable copies under `$MSHR_SKILLS_DIR`. The presets can read them. If your own Claude Code command runs in another folder or a worktree, add `Read(/$MSHR_SKILLS_DIR/**)` to its `--allowedTools`.
 
-When a check after an agent node fails, retry the agent node with feedback. The check re-runs automatically:
+When a check without `fixes` fails, or `fixes` has used up its tries, retry the agent node with feedback. The check re-runs automatically:
 
 ```sh
 msh show test-parser            # see what failed

@@ -177,6 +177,7 @@ export interface Link {
 /** 리드의 대화에 사용자의 말로 남길 글. */
 export function replyText(reply: MapReply, question: string): string {
   const did = reply.kind === "answer" ? say("On the mshr map I answered \"{question}\"", { question })
+    : reply.choice !== undefined ? say("On the mshr map I picked \"{choice}\" and approved \"{question}\"", { question, choice: reply.choice })
     : reply.kind === "approve" ? say("On the mshr map I approved \"{question}\"", { question }) : say("On the mshr map I rejected \"{question}\"", { question });
   return `${did}${reply.text.trim() ? `: ${reply.text.trim()}` : "."}\n\n${say("mshr already recorded this. If you lead this graph, continue with msh wait.")}`;
 }

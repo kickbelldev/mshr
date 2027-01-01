@@ -11,7 +11,8 @@ function readReply(value: unknown): UserReply | undefined {
   if (!isText(r.text)) return undefined;
   if (r.kind === "answer") return isText(r.message) ? { kind: r.kind, message: r.message, text: r.text } : undefined;
   if (r.kind !== "approve" && r.kind !== "reject") return undefined;
-  return isText(r.node) && isText(r.ask) ? { kind: r.kind, node: r.node, ask: r.ask, text: r.text } : undefined;
+  if (!isText(r.node) || !isText(r.ask) || (r.choice !== undefined && !isText(r.choice))) return undefined;
+  return { kind: r.kind, node: r.node, ask: r.ask, text: r.text, ...(r.choice !== undefined ? { choice: r.choice } : {}) };
 }
 
 /**

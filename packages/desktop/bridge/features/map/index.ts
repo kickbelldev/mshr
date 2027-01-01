@@ -17,7 +17,7 @@ export interface MapCommands {
   fold: { id: string };
   /** 물음을 펼친 카드를 그려 보니 높이가 이만큼이다. */
   height: { key: string; height: number };
-  reply: { key: string; kind: "answer" | "approve" | "reject"; text: string };
+  reply: { key: string; kind: "answer" | "approve" | "reject"; text: string; /** 승인하며 고른 안 */ choice?: string };
   /** 연결된 도구를 써도 되는가. once: 이번만. work, project: 여기서는 다시 묻지 않고. no: 쓰지 않는다. text는 거절하며 전할 말. */
   permit: { key: string; as: Grant | "no"; text: string };
 }
@@ -52,10 +52,10 @@ export function mapFeature({ here, leads, send, paint, list }: App<MapOutput>, c
     },
     fold: ({ id }) => { look.unfolded = { ...look.unfolded, [id]: !look.unfolded[id] }; paint(); },
     height: ({ key, height }) => { look.heights[key] = height; paint(); },
-    reply: ({ key, kind, text }) => {
+    reply: ({ key, kind, text, choice }) => {
       const answer = (ok: boolean, closed: boolean, note: string) => send({ replied: { key, ok, closed, note } });
       const node = here.map?.nodes.find((n) => n.ask === key);
-      const reply: MapReply | undefined = kind === "answer" ? { kind, message: key, text } : node && { kind, node: node.id, ask: key, text };
+      const reply: MapReply | undefined = kind === "answer" ? { kind, message: key, text } : node && { kind, node: node.id, ask: key, text, ...(choice !== undefined ? { choice } : {}) };
       if (!controls.onReply || !reply) return answer(false, true, say("Nothing was sent: this was already answered."));
       controls.onReply(reply).then((r) => answer(r.ok, !!r.closed, r.note), (e: Error) => answer(false, false, e.message));
     },

@@ -16,6 +16,8 @@ use crate::{
 /// 물음마다 쓰던 답. 상세를 열거나 화면이 갱신돼도 남는다.
 pub struct Draft {
     input: Entity<Input>,
+    /// 승인하며 고른 안. 뒤의 작업이 읽는 값이라 쓰는 글과 따로 둔다.
+    choice: Option<SharedString>,
     error: Option<SharedString>,
     sending: bool,
 }
@@ -72,10 +74,25 @@ impl Desk {
             }
         })
         .detach();
-        Draft { input, error: None, sending: false }
+        Draft { input, choice: None, error: None, sending: false }
     }
 
-    pub fn write(&mut self, key: &SharedString, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// 안 하나를 골랐다. 질문이면 그 글을 답장 칸에 쓰고, 승인 물음이면 골라만 둔다.
+    fn take_option(&mut self, key: &SharedString, kind: AskKind, pick: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        match kind {
+            AskKind::Answer => self.write(key, pick, window, cx),
+            AskKind::Approval => {
+                if let Some(draft) = self.map.drafts.get_mut(key) {
+                    draft.choice = Some(pick.clone());
+                    cx.notify();
+                }
+            }
+            // 도구를 쓰겠다는 물음에는 고를 안이 없다.
+            AskKind::Tool => {}
+        }
+    }
+
+    fn write(&mut self, key: &SharedString, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(draft) = self.map.drafts.get(key) {
             draft.input.update(cx, |input, cx| {
                 input.rewrite(text, window, cx);
@@ -99,7 +116,8 @@ impl Desk {
         }
         draft.sending = true;
         draft.error = None;
-        self.send(Command::Reply { key: key.clone(), kind, text });
+        let choice = draft.choice.clone().filter(|_| kind == ReplyKind::Approve);
+        self.send(Command::Reply { key: key.clone(), kind, text, choice });
         cx.notify();
     }
 
@@ -200,8 +218,12 @@ impl Desk {
     fn options(&self, ask: &Ask, draft: &Draft, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let written = draft.input.read(cx).text().to_string();
         div().flex().flex_col().children(ask.options.iter().enumerate().map(|(i, option)| {
-            let on = *written == *option.pick;
-            let (key, pick) = (ask.key.clone(), option.pick.clone());
+            let on = match ask.kind {
+                AskKind::Answer => *written == *option.pick,
+                AskKind::Approval => draft.choice.as_ref() == Some(&option.pick),
+                AskKind::Tool => false,
+            };
+            let (key, kind, pick) = (ask.key.clone(), ask.kind, option.pick.clone());
             div()
                 .id(SharedString::from(format!("{}/option/{i}", ask.key)))
                 .flex()
@@ -210,7 +232,7 @@ impl Desk {
                 .border_t_1()
                 .border_color(theme.line)
                 .cursor_pointer()
-                .on_click(cx.listener(move |this, _, window, cx| this.write(&key, &pick, window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.take_option(&key, kind, &pick, window, cx)))
                 .child(
                     div().flex_none().size(u(15.)).mt(u(2.)).rounded_full().map(|dot| if on { dot.border(u(4.5)).border_color(theme.ink) } else { dot.border(u(1.5)).border_color(theme.faint) }),
                 )
@@ -237,9 +259,11 @@ impl Desk {
         };
         match ask.kind {
             AskKind::Answer => line.child(primary(id("send"), !empty, theme).child(say!("Send")).when(!empty, |this| this.on_click(reply(ReplyKind::Answer)))),
-            AskKind::Approval => line
-                .child(button(id("reject"), theme).child(say!("Reject")).on_click(reply(ReplyKind::Reject)))
-                .child(primary(id("approve"), true, theme).child(say!("Approve")).on_click(reply(ReplyKind::Approve))),
+            AskKind::Approval => {
+                let ready = ask.options.is_empty() || draft.choice.is_some();
+                line.child(button(id("reject"), theme).child(say!("Reject")).on_click(reply(ReplyKind::Reject)))
+                    .child(primary(id("approve"), ready, theme).child(say!("Approve")).when(ready, |this| this.on_click(reply(ReplyKind::Approve))))
+            }
             AskKind::Tool => line
                 .child(button(id("refuse"), theme).child(say!("Refuse")).on_click(permits(ask, Permit::No, cx)))
                 .children(ask.tool.as_ref().map(|tool| self.grant(ask, tool, theme, cx))),

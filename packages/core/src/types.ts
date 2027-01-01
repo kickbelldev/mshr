@@ -13,6 +13,12 @@ export interface NodeSpec {
    * 리드가 사용자에게 묻고 msh approve / msh reject로 답을 기록한다.
    */
   approve?: string;
+  /**
+   * 승인 노드에서 사용자가 고를 안. 목록이거나, 값 → 보일 글의 맵. 승인하려면 하나를 골라야 하고, 고른 값이 이 노드의 result가 된다 (options.ts).
+   */
+  options?: string[] | Record<string, string>;
+  /** options 가운데 추천하는 것의 값. */
+  recommend?: string;
   needs?: string[];
   /** 캐시 키에 포함할 파일 glob. */
   inputs?: string[];

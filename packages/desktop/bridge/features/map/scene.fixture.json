@@ -374,13 +374,24 @@
       "kind": "text",
       "runs": [
        {
-        "text": "이대로 보낼까요?"
+        "text": "어느 것으로 보낼까요?"
        }
       ]
      }
     ],
     "context": [],
-    "options": [],
+    "options": [
+     {
+      "text": "짧은 글",
+      "pick": "short",
+      "recommended": true
+     },
+     {
+      "text": "긴 글",
+      "pick": "long",
+      "recommended": false
+     }
+    ],
     "basis": [
      {
       "row": {

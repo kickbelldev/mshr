@@ -11,7 +11,13 @@ Check installation with `msh --version`. To install, run `npm install -g @mshr/c
 
 ## 1. Write the graph
 
-Start with the user's request and completion criteria. For each step, name the evidence, decision, or file the next step will use. Connect those producers and consumers with `needs`. Independent steps can start together. Give judgment calls to host `agent` nodes, put project commands in `run` nodes, and put decisions that belong to the user (merge, publish, deploy) in `approve` nodes. The lead plans, dispatches, and collects the results in this graph.
+Start with the user's request and completion criteria. For each step, name the evidence, decision, or file the next step will use. Connect those producers and consumers with `needs`. Independent steps can start together. Make each agent node one result that can be checked by itself and, if it is wrong, redone by itself. Split by that, not by size or number of files:
+
+- If nothing can show that this part alone is right, keep it with the part it only passes together with (code and its test), or write the check first.
+- Parts that do not use each other's results run side by side. If one uses the other's result, connect them with `needs`; they are still worth splitting when each has its own check.
+- Parts that change the same file do not run side by side. Connect them, or make them one node.
+
+Give judgment calls to host `agent` nodes, put project commands in `run` nodes, and put decisions that belong to the user (merge, publish, deploy) in `approve` nodes. The lead plans, dispatches, and collects the results in this graph.
 
 Give the graph a top-level `title`: one line in the user's language that says what they asked for. It names the run in the list of runs and on the map, so write it for someone who reads it days later. Update it when you plan the next request.
 
@@ -47,6 +53,7 @@ nodes:
     run: node --test test/cli.test.mjs
     needs: [implement]
     inputs: [parser.mjs, cli.mjs, test/cli.test.mjs]
+    fixes: implement
   review:
     title: Review parsing changes
     agent: Independently review the final parser against REQUEST.md and the CLI contract. Read both test summaries and report any uncovered regression.
@@ -55,6 +62,8 @@ nodes:
 ```
 
 Assign review to a different worker from implementation. Adapt commands and file inputs to the project's scripts, CI, and actual dependencies.
+
+Put `fixes: <agent node>` on a check whose output tells that agent what to correct. Without it the run stops at the failed check until you send the work back yourself. `msh plan` prints hints about the split; read them before `msh run`, and ignore the ones that do not fit the work.
 
 Check commands that read files should list those files in `inputs`. Declare build artifacts in `outputs` when later steps need them. See [node fields](references/node-fields.md) for cache keys, retry limits, and structured results.
 
@@ -107,6 +116,15 @@ An `approve` node holds everything after it until the user answers. Put one in f
 ```
 
 When `msh wait` lists `waiting for the user`, ask the user that question with what they need to decide, such as the upstream summaries. Record their answer with the printed `msh approve` or `msh reject` command, using their words. Never answer for them. If `msh approve` says files changed after the question was asked, the approval was not recorded: run `msh wait`, tell the user what changed, and ask again. Do not reuse their earlier answer. Keep running `msh wait` for other work while they decide. If only approvals are left, `msh wait` returns at once, so end your turn with the question instead of polling.
+
+When the user should pick one of several drafts or plans, add `options` (a list, or a map of value → what the user sees) and `recommend`, and branch on the choice:
+
+```yaml
+  layout: { approve: "Which layout?", needs: [drafts], options: { sidebar: "Sidebar on the left", tabs: "Tabs on top" }, recommend: sidebar }
+  build-tabs: { agent: "Build the tab layout.", needs: [layout], when: { from: layout, equals: tabs } }
+```
+
+Show the user every option. Record the one they picked with `--option`, and never pick for them, even the recommended one. If they want none of them, reject with their reason.
 
 If anything before the node runs again, the approval no longer counts and msh asks again, even when the summaries are the same. An answer to an old question is refused.
 

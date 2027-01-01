@@ -79,6 +79,7 @@ nodes:
 | `run` | 셸 명령. 있으면 run 노드. 런타임이 실행한다. |
 | `agent` | 에이전트에게 줄 지시문. 있으면 agent 노드. `run`과 동시에 쓸 수 없다. |
 | `approve` | 사용자에게 물을 말. 있으면 승인 노드. 사용자가 답할 때까지 아래 노드가 기다린다. 2절 사용자 승인 참고. |
+| `options`, `recommend` | 승인 노드에서 사용자가 고를 안(목록, 또는 값 → 보일 글의 맵, 2~6개)과 추천하는 것. 고른 값이 노드의 `result`가 된다. 2절 사용자 승인 참고. |
 | `needs` | 의존 노드 id 목록. 모두 성공해야 준비 상태가 된다. |
 | `inputs` | 캐시 키에 들어갈 파일 glob 목록. run 노드는 이것을 선언해야(빈 목록 포함) 캐시된다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으므로 항상 실행한다. 승인받은 일은 예외다(아래 "사용자 승인"). |
 | `cwd`, `env` | 일반 run은 부모의 MSHR_ROOT·MSHR_GRAPH·MSHR_DIR을 제거한 뒤 명시한 env, 실행별 MSHR_NODE·MSHR_RESULT·MSHR_UPSTREAM 순으로 적용한다. 헤드리스 에이전트는 그래프 환경을 유지한다. 이 변경 전의 run 캐시는 runEnv로 구별한다. |
@@ -94,6 +95,8 @@ nodes:
 노드가 실패하면 하위 노드는 막힌 상태로 남고(`optional` 노드는 막지 않는다), `msh wait`가 에이전트를 깨운다. 에이전트는 수정 연산으로 그래프를 고친다(예: 수정 노드를 추가하고 재실행). `retries`는 이벤트 로그에서 해당 노드의 연속 실패를 세므로 워커를 다시 띄워도 한도가 유지된다. 실행 중 중단되거나 폐기된 시도는 세지 않으며, 새 계획, 전체 `reset`, 해당 노드를 초기화하는 `patch`에서 다시 센다. 검사 노드의 `fixes`는 실패를 위쪽 노드로 돌려보낸다. 수정 회차는 돌려보내기가 만든 `patch.reset`을 지나서도 누적되며, 새 계획이나 검사의 실패 외 종료에서 다시 센다.
 
 분기는 처음(v0)에는 없었고 지금은 데이터로 한다: 노드가 구조화된 결과(`result`)를 남기면, 아래 노드는 `when`으로 그 값에 따라 돌거나 건너뛰고(`skipped`), `each: { from }`은 결과 목록의 항목마다 노드를 펼치며, `planner` 노드는 결과로 그래프 수정안을 낸다. 자유로운 if/else 문법은 두지 않는다. `result`를 JSON Schema로 적으면 결과를 받기 전에 맞춰 보고, 그 결과를 읽는 `each`와 `when`도 계획할 때 맞춰 본다. 맞지 않는 결과는 그 결과를 낸 쪽이 고친다: `msh done`은 배정을 둔 채 거절하고, 헤드리스 에이전트는 무엇이 틀렸는지 받아 한 번 더 한다(`retries`를 적었으면 그 횟수). 앞 노드의 탓이 아니므로 `fixes`가 있어도 돌려보내지 않고, 수정 회차로 세지 않는다(finish의 `unfitResult`).
+
+나누는 단위는 **따로 확인하고, 틀리면 그것만 다시 시킬 수 있는 결과물 하나**다. `msh plan`의 나누기 안내(`graph.ts`의 `planWarnings`)는 이 기준만 본다: 따로 확인되는 부분을 함께 맡은 agent 노드, 여럿을 혼자 확인하는 검사, 실패하면 되돌릴 곳(`fixes`)이 없는 검사, 서로 다른 항목 뒤에서 똑같이 도는 검사. 지시문의 길이나 파일 수로는 나누라고 하지 않는다. 근거는 [나누기 실험](dogfood-splitting.md)에 있다.
 
 계획을 등록할 때 알 수 없는 노드 필드는 경고한다. `msh plan --strict`는 이를 오류로 처리하며 기존 계획을 보존한다. 커스텀 러너에는 비어 있지 않은 명령이 필요하고, 동시 실행 상한 `max`는 양의 정수만 허용한다.
 
@@ -148,6 +151,7 @@ when이 거짓이거나 모든 상위가 skipped면: skipped (아래에는 성�
 - 답의 출력 해시에는 물음 id가 들어간다. 같은 말로 다시 승인해도 아래 노드는 새로 돈다.
 - 거절은 실패다. `fixes`가 있으면 이유를 노트로 붙여 그 노드를 다시 돌리며, 사람이 매번 판단하므로 횟수 제한이 없다. 거절을 무시하게 되는 `optional`은 받지 않는다.
 - `msh wait`는 새 물음에 한 번 `approval`로 깨우고, 달리 진행할 일이 없으면 다시 `approval`을 돌려준다. 기다리는 물음과 답하는 명령은 상태 표에 늘 나온다.
+- 고를 안(`options`)이 있으면 하나를 골라야 승인된다. 안의 모양과 검사는 `core/options.ts`가 맡는다. 고른 안의 값은 노드의 `result`로, 보이던 글은 요약 맨 앞에 남아 아래 노드의 `when`과 프롬프트가 다른 결과처럼 읽는다. 값이 나올 수 있는 것뿐이므로 `msh plan`이 `when`을 미리 맞춰 본다. 승인을 다시 쓸 때는 고른 값도 함께 남고, 안을 바꾸면 물음이 달라진 것이라 새로 묻는다. 추천(`recommend`)은 표시만 한다: 미리 골라 두면 읽지 않고 승인한 것과 구분할 수 없다.
 - 답한 사람이 정말 사용자인지는 msh가 확인할 수 없다. 멤버 세션(`MSHR_MEMBER`)의 답만 거절하고, 나머지는 스킬이 리드에게 지시한다. 사용자가 화면에서 직접 한 답은 `via`로 구분해 남긴다(아래).
 
 ### 배정 상태 기계
@@ -297,7 +301,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh init` | `.mshr/` 상태 디렉터리 생성 |
 | `msh -g <name>` / `msh -C <dir>` | 이름 있는 그래프 선택(`MSHR_GRAPH`) / 프로젝트 폴더 지정(물려받은 환경 무시) |
 | `msh plan [file|-] [--replace]` | 그래프 파일 검증 후 현재 그래프로 적재 (기본 `mshr.yaml`) |
-| `msh add <id> --run "..." / --agent "..." / --approve "..." [--needs a,b]` | 노드 추가 (`--inputs`, `--outputs`, `--runner`, `--model`, `--web`, `--team`, `--role`, `--review`, `--retries`, `--fixes`, `--cwd`, `--timeout`, `--fingerprint exit`, `--replace`) |
+| `msh add <id> --run "..." / --agent "..." / --approve "..." [--needs a,b]` | 노드 추가 (`--inputs`, `--outputs`, `--runner`, `--model`, `--web`, `--team`, `--role`, `--review`, `--retries`, `--fixes`, `--cwd`, `--timeout`, `--fingerprint exit`, `--replace`. 승인 노드는 `--option`, `--recommend`) |
 | `msh rm <id>...` | 노드 삭제 (돌던 노드는 프로세스도 끝냄) |
 | `msh dep <id> --needs a,b` | 의존 관계 변경 (`--needs ""`로 비우기) |
 | `msh rerun <id>... [--note "..."]` | 캐시를 무시하고 다시 실행 (`--note`는 agent 노드에 재시도 피드백 전달) |
@@ -314,7 +318,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh connect [client] [--replace]` | 프로젝트에 클라이언트의 서브에이전트 정의를 쓰고 사용법을 출력. Claude Code·Antigravity 플러그인에는 정의가 이미 들어 있다 (다른 내용의 파일은 `--replace` 없이 덮지 않음) |
 | `msh done <id> --claim <token> [--summary "..." \| --file f] [--output file] [--result json \| --result-file f] [--next]` | agent 노드 완료. `--next`는 리드가 허락한 서브에이전트에게 다음 작업을 이어서 준다 (리드가 토큰 없이 맡아 끝낼 때는 `--takeover --plan <id>`) |
 | `msh fail <id> --claim <token> [--reason "..." \| --file f]` | agent 노드 실패 (리드 인계는 `--takeover --plan <id>`) |
-| `msh approve <id> --ask <ask id> --answer "..."` / `msh reject <id> --ask <ask id> --reason "..."` | 승인 노드에 사용자의 답을 기록 (`--file f` 가능. 정확한 명령은 `msh status`가 출력) |
+| `msh approve <id> --ask <ask id> [--option <고른 안>] --answer "..."` / `msh reject <id> --ask <ask id> --reason "..."` | 승인 노드에 사용자의 답을 기록 (`--file f` 가능. 정확한 명령은 `msh status`가 출력) |
 | `msh ask lead\|user\|<작업> "..." --claim <token> [--wait \| --hand-back]` | 작업자가 일하는 도중 묻기 |
 | `msh tell lead\|all\|<작업> "..." [--claim <token>]` | 답을 기다리지 않고 알리기 (리드는 `--claim` 없이) |
 | `msh answer <말 번호> "..." [--claim <token>]` | 질문에 답하기 (리드는 `--claim` 없이) |
