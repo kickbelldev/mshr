@@ -62,6 +62,7 @@ export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] 
   if (JSON.stringify(before.outputs ?? null) !== JSON.stringify(after.outputs ?? null)) out.push("declared outputs changed");
   if ((before.model ?? null) !== (after.model ?? null)) out.push(`model changed (${before.model ?? "default"} -> ${after.model ?? "default"})`);
   if (JSON.stringify(before.modelEnv) !== JSON.stringify(after.modelEnv)) out.push("runner model settings changed");
+  if ((before.web ?? null) !== (after.web ?? null)) out.push("web access changed");
   const bs = new Map(before.skills);
   const as = new Map(after.skills);
   const skills = [...new Set([...bs.keys(), ...as.keys()])].filter((name) => bs.get(name) !== as.get(name));
