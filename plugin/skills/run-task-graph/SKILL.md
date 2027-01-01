@@ -65,7 +65,7 @@ Assign review to a different worker from implementation. Adapt commands and file
 
 Put `fixes: <agent node>` on a check whose output tells that agent what to correct. Without it the run stops at the failed check until you send the work back yourself. `msh plan` prints hints about the split; read them before `msh run`, and ignore the ones that do not fit the work.
 
-Check commands that read files should list those files in `inputs`. Declare build artifacts in `outputs` when later steps need them. See [node fields](references/node-fields.md) for cache keys, retry limits, and structured results.
+Check commands that read files should list those files in `inputs`. Declare build artifacts in `outputs` when later steps need them. When the answer changes over time (web research, prices), set `maxAge: 1d` or similar, or a later run reuses the old result. See [node fields](references/node-fields.md) for cache keys, retry limits, and structured results.
 
 If the assignments depend on what an investigation finds, return the items as a node result and expand them with `each: { from: ... }`. Group concurrent changes by the files each worker owns. See [dynamic work](references/dynamic-work.md) for a complete example with a check per item.
 

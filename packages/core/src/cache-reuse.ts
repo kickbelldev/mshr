@@ -1,6 +1,7 @@
 import { approvalsFor } from "./approval-scope.js";
 import { hashOutputs, keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
 import { handEdits, withEdits, type HandEdits } from "./hand-edits.js";
+import { overAge } from "./max-age.js";
 import { planOps, unappliedPlanHash } from "./planner.js";
 import { resultProblem } from "./result-spec.js";
 import { resolveNodeRunner, type ResolvedRunner } from "./runners.js";
@@ -31,6 +32,8 @@ export interface CacheLookup {
   hit: CacheEntry | null;
   edits?: HandEdits;
   reuseIssue: string | undefined;
+  /** maxAge를 넘겼지만 아직 끝나지 않은 실행이 쓰던 것이라 그대로 쓰면, 얼마나 오래됐는지. */
+  aged?: string;
 }
 
 // A role-only host review can be claimed by another team's member after the cache lookup.
@@ -83,10 +86,12 @@ export function cacheLookup(store: Store, state: GraphState, id: string, runner:
   let reuseIssue: string | undefined;
   if (isolated) reuseIssue = "the reviewer may receive an isolated worktree with a different Git baseline";
   else if (material.reviewTarget === null) reuseIssue = "the Git review target could not be fingerprinted";
+  const aged = hit ? overAge(node, hit.made) : undefined;
+  if (aged && !state.inUse.has(key)) reuseIssue ??= aged;
   const edits = hit && !reuseIssue ? handEdits(store, id, node, key, hit) : undefined;
   if (hit && !reuseIssue) reuseIssue = cacheReuseIssue(store.root, graph, id, hit, edits);
   if (reuseIssue || !hit) return { key, material, forced, cacheable, approved, hit: null, reuseIssue };
-  return { key, material, forced, cacheable, approved, hit: withEdits(hit, edits), ...(edits ? { edits } : {}), reuseIssue };
+  return { key, material, forced, cacheable, approved, hit: withEdits(hit, edits), ...(edits ? { edits } : {}), ...(aged ? { aged } : {}), reuseIssue };
 }
 
 /** 승인받은 명령이면 지금 파일로 만든 캐시 키. 아니면 undefined. */

@@ -48,7 +48,7 @@ it("recomputes a truncated cache entry", () => {
   expect(store.cacheGet("k")).toBeNull();
   const entry = { summary: "done", outputHash: "hash" };
   store.cachePut("k", entry);
-  expect(store.cacheGet("k")).toEqual(entry);
+  expect(store.cacheGet("k")).toMatchObject(entry);
 });
 
 it("rejects a delayed takeover even if a replacement plan reuses the node id", () => {

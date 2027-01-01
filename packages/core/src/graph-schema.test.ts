@@ -87,6 +87,13 @@ describe("graph file schema", () => {
     expect(draws(graph)).toBe(refuses(graph));
   });
 
+  it.each(["30m", "12h", "7d", "0d", "1w", "1.5h", "12", 12])("reads maxAge like msh plan: %j", (maxAge) => {
+    for (const node of [{ agent: "do" }, { run: "true" }, { approve: "ok?" }]) {
+      const graph = withNode({ ...node, maxAge });
+      expect([node, draws(graph)]).toEqual([node, refuses(graph)]);
+    }
+  });
+
   it("knows the same keywords in a result schema as msh plan", () => {
     const known = Object.keys((graphSchema.definitions as { resultSchema: { properties: object } }).resultSchema.properties);
     // ajv가 표준에 더하거나 옛 판에서 받는 이름. 권하지 않는다.
