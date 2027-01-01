@@ -29,6 +29,7 @@
 - [dogfood-adapters.md](dogfood-adapters.md): herdr·orca·t3code 어댑터 병렬 작업 기록 (`graphs/adapters.yaml`)
 - [dogfood-general.md](dogfood-general.md): 개발 외 작업(웹 조사, 글 4종 생성) 적용 기록
 - [dogfood-splitting.md](dogfood-splitting.md): 작업 분할 지침, 계획 힌트, 실행 중 펼치기(`each.from`) 비교 실험 기록
+- [dogfood-efficiency.md](dogfood-efficiency.md): 그냥 맡긴 것과 mshr로 맡긴 것의 시간·비용·정확도를 견준 결과 (재는 도구는 [bench/](../bench/README.md))
 - [cmux-handoff.md](cmux-handoff.md): cmux 환경 인계 당시의 작업 메모
 - [runs/README.md](runs/README.md): dogfood 실행에서 수집한 이벤트 로그(`events.jsonl`) 목록
 

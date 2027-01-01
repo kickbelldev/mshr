@@ -27,5 +27,6 @@ These are the instructions an agent reads. The command in parentheses prints eac
 - [releasing.md](releasing.md): versioning, checking and publishing the `@mshr/*` packages
 - [brand.md](brand.md): how to write the name, the tagline, logo files, colors and fonts
 - [AGENTS.md](../AGENTS.md): repository rules, module boundaries, building and testing
+- [dogfood-efficiency.md](dogfood-efficiency.md) (in Korean): time, cost and accuracy of giving work to one agent compared with using mshr, measured with [bench/](../bench/README.md)
 - `dogfood-*.md`, [cmux-handoff.md](cmux-handoff.md) (in English) and [runs/](runs/README.md): notes and event logs from building mshr with mshr
 - `cmux-probe/`, `herdr-probe/`, `orca-probe/`, `t3code-probe/`: captured help text and output of the terminal tools, which the adapters and their tests are based on
