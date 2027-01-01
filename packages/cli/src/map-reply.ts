@@ -27,7 +27,7 @@ export const createReplier = (startWorker: (store: Store, plan: string) => void)
     if (!store) return { status: "changed", message: "the graph is gone" };
     const { reasked } = replyAsUser(store, plan, reply);
     startWorker(store, plan);
-    return reasked ? { status: "changed", message: "the inputs changed after the question was asked, so it is asked again" } : { status: "recorded", message: "recorded" };
+    return reasked ? { status: "changed", message: "files changed after the question was asked, so it is checked and asked again" } : { status: "recorded", message: "recorded" };
   } catch (error) {
     return { status: error instanceof Refusal ? "changed" : "failed", message: error instanceof Error ? error.message : String(error) };
   }

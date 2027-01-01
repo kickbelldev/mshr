@@ -8,8 +8,9 @@ import { cacheLookup, reviewKeyMatches } from "./cache-reuse.js";
 import { talkCommands } from "./commands.js";
 import type { Event, TimedEvent } from "./events.js";
 import { dataEnv, execCommand, resultFile, type ExecSpec } from "./exec.js";
-import { APPROVAL_KEPT, missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
+import { APPROVAL_KEPT, missReasons } from "./explain.js";
 import { isDynamicEach, nodeKind } from "./graph.js";
+import { readKeyRecord, writeKeyRecord } from "./key-record.js";
 import { readNotes } from "./notes.js";
 import { patchGraph, StaleGraph } from "./patch.js";
 import { currentPlan } from "./plan.js";
@@ -336,7 +337,7 @@ export function consecutiveFailures(events: TimedEvent[], id: string, opts: { re
         failures = 0;
         return;
       }
-      if (opts.resetOnPatch && (e.type === "reset" || (e.type === "patch" && e.reset.includes(id)))) {
+      if (opts.resetOnPatch && ((e.type === "reset" && (!e.ids || e.ids.includes(id))) || (e.type === "patch" && e.reset.includes(id)))) {
         failures = 0;
         return;
       }
