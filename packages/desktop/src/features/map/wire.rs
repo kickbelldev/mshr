@@ -130,6 +130,8 @@ pub enum Direction {
 pub enum AskKind {
     Answer,
     Approval,
+    /// 연결된 도구를 써도 되는가
+    Tool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -145,6 +147,22 @@ pub struct Basis {
     pub summary: Option<SharedString>,
 }
 
+/// 에이전트가 쓰려는 연결된 도구. name은 에이전트가 부르는 이름이고, given은 거기에 넘길 것이다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ToolUse {
+    pub service: SharedString,
+    pub name: SharedString,
+    pub given: Vec<Given>,
+    /// 속한 프로젝트가 있어, 거기서 계속 허락할 수 있다.
+    pub lasting: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Given {
+    pub name: SharedString,
+    pub value: SharedString,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Ask {
     pub key: SharedString,
@@ -155,6 +173,8 @@ pub struct Ask {
     pub context: Vec<Block>,
     pub options: Vec<Choice>,
     pub basis: Vec<Basis>,
+    /// kind가 Tool일 때만 있다.
+    pub tool: Option<ToolUse>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -194,6 +214,16 @@ pub enum ReplyKind {
     Reject,
 }
 
+/// 연결된 도구를 이번만, 이 작업에서 계속, 이 프로젝트에서 계속 쓰게 하거나 쓰지 않게 한다.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Permit {
+    Once,
+    Work,
+    Project,
+    No,
+}
+
 /// 앱이 백본에 보내는 한 줄.
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
@@ -209,6 +239,8 @@ pub enum Command {
         #[serde(skip_serializing_if = "Option::is_none")]
         choice: Option<SharedString>,
     },
+    /// text는 거절하며 전할 말. 없어도 된다.
+    Permit { key: SharedString, r#as: Permit, text: String },
 }
 
 impl Sent for Command {}
@@ -226,11 +258,20 @@ mod tests {
         let request = scene.request.unwrap();
         assert_eq!((request.action, request.take.is_some()), (Some(LeadAction::Stop), false));
         assert_eq!(map.cells.iter().filter(|cell| cell.ask.is_some()).count(), 1);
-        assert_eq!(map.loose_asks().count(), 1);
+        assert_eq!(map.loose_asks().count(), 2);
+        let tool = map.asks.iter().find_map(|ask| ask.tool.as_ref()).unwrap();
+        assert_eq!((tool.service.as_str(), tool.given[0].value.as_str(), tool.lasting), ("Gmail", "a@b.c", true));
         assert!(map.asks.iter().any(|ask| ask.kind == AskKind::Approval && ask.options[0].pick == "short" && ask.options[0].recommended));
         assert_eq!(scene.home.unwrap().name, "가게");
         let detail = map.detail.unwrap();
         assert!(detail.folds.iter().any(|fold| fold.said.is_some()) && detail.folds.iter().any(|fold| fold.rows.is_some()));
+    }
+
+    #[test]
+    fn says_what_the_user_permits() {
+        let sent = |r#as| serde_json::to_string(&Command::Permit { key: "t1".into(), r#as, text: String::new() }).unwrap();
+        assert_eq!(sent(Permit::Project), r#"{"do":"permit","key":"t1","as":"project","text":""}"#);
+        assert_eq!(sent(Permit::No), r#"{"do":"permit","key":"t1","as":"no","text":""}"#);
     }
 
     #[test]

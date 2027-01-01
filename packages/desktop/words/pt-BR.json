@@ -519,7 +519,22 @@
     "Past runs": "Execuções anteriores",
     "Delete this schedule?": "Excluir este agendamento?",
     "Edit schedule": "Editar agendamento",
-    "Could not find these folders: {names}": "Pastas não encontradas: {names}"
+    "Could not find these folders: {names}": "Pastas não encontradas: {names}",
+    "Wants to use a tool: {service}": "Quer usar uma ferramenta: {service}",
+    "Let the agent use this tool?": "Permitir que o agente use esta ferramenta?",
+    "{n} more characters": "(mais {n} caracteres)",
+    "{n} more values are not shown": "Mais {n} valores não são mostrados",
+    "If you refuse, say why (optional)": "Se recusar, diga o motivo (opcional)",
+    "Keep allowing it": "Permitir sempre",
+    "Allow once": "Permitir uma vez",
+    "Always allow in this work": "Permitir sempre neste trabalho",
+    "Other work asks again": "Outros trabalhos perguntarão de novo",
+    "Always allow in this project": "Permitir sempre neste projeto",
+    "You can take it back in the project settings": "Você pode desfazer nos ajustes do projeto",
+    "Refuse": "Recusar",
+    "Ask me again": "Perguntar de novo",
+    "Tools it may always use": "Ferramentas sempre permitidas",
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "Os trabalhos deste projeto usam estas ferramentas conectadas sem perguntar. Tire uma para que perguntem de novo."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} contém links ou é grande demais, então o mshr não a move. Mova você mesmo para {home}",

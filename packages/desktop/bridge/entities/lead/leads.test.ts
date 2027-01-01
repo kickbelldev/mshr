@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -743,6 +743,33 @@ console.log(JSON.stringify({ type: "turn.completed" }));
     await leads.say(id, "더");
     await vi.waitFor(() => expect(ran().argv.slice(-3)).toEqual(["resume", "t1", "-"]), 5000);
     expect(ran().argv.join(" ")).toContain("-c allow_login_shell=false");
+    await settled("done");
+  });
+
+  it("ends a lead that is done but for a shell it left on, unless an agent still works or waits for the user", async () => {
+    // 차례를 마치고도 남는 claude. behind: 뒤에서 도는 것.
+    writeFileSync(join(home, "tools", "claude"), `#!${process.execPath}
+if (process.argv.includes("--input-format")) process.exit(0);
+const out = (o) => console.log(JSON.stringify({ session_id: "s", ...o }));
+const { existsSync, readFileSync } = require("node:fs");
+out({ type: "system", subtype: "init" });
+const behind = (task_type) => out({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_type }] });
+behind("local_agent");
+out({ type: "result", is_error: false, result: "보고" });
+setInterval(() => { if (existsSync("left")) { require("node:fs").rmSync("left"); behind("local_bash"); } }, 10);
+`);
+    const { id } = await leads.start({ folders: [cwd], agent: "claude", text: "서버를 켜 줘" });
+    const events = join(workDir(id), "lead.jsonl");
+    await vi.waitFor(() => expect(lead().said).toBe("보고"), 5000);
+    const idle = (minutes: number) => utimesSync(events, new Date(), new Date(Date.now() - minutes * 60_000));
+    const swept = async () => { await leads.sweep(); return lead().state; };
+    idle(11);
+    expect(await swept()).toBe("working");
+    writeFileSync(join(cwd, "left"), "");
+    await vi.waitFor(() => expect(readFileSync(events, "utf8")).toContain("local_bash"), 5000);
+    expect(await swept()).toBe("working");
+    idle(11);
+    await leads.sweep();
     await settled("done");
   });
 

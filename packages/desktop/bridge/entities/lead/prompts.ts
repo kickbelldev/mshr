@@ -22,11 +22,14 @@ ${text.trim()}
 A skill is a folder with a SKILL.md that tells an agent how to do one kind of work. Write one that does what the user asked.
 ${SKILL_RULES}`;
 
-const APP_ONLY = `- The user sees only the app, not this conversation. Ask through msh (msh ask, approve nodes). If nothing can continue until the user answers, end your turn: the app starts you again with the answer.
+/** Codex는 차례를 마치면 서브에이전트까지 함께 끝난다. Claude는 서브에이전트가 끝나면 다음 차례를 시작한다. */
+const appOnly = ({ agent }: Pick<Record_, "agent">) => `- The user sees only the app, not this conversation. Ask through msh (msh ask, approve nodes). If nothing can continue until the user answers, end your turn: the app starts you again with the answer.
+- The user may have connected tools (MCP) such as mail or an issue tracker. Before one of them changes anything, the app asks the user, and the call returns once they answer, which can take hours. Call it once and wait. If they say no, do not reach the same end another way.
+- ${agent === "claude" ? "When `msh wait` says that a subagent waits for the user's OK and nothing else can go on, end your turn: you start again when that subagent is done." : "While a subagent waits for the user's OK, keep running `msh wait`. If you end your turn, that subagent ends too."}
 `;
 
 /** 앱 밖에서 하던 일을 이어받을 때. 무엇을 할지는 사용자의 말(followUp)이 뒤에 붙는다. */
-const joining = ({ joined }: Record_) => `The user opened work that is already under way in the mshr desktop app, and wants you to lead it from here.
+const joining = ({ joined, agent }: Record_) => `The user opened work that is already under way in the mshr desktop app, and wants you to lead it from here.
 
 It is an msh (mshr) task graph that another agent, or the user in a terminal, started in this folder. You cannot see that conversation. The graph holds what was planned, done and decided.
 - Run \`msh skill\` first and follow it. Then run \`msh resume\` and \`msh status\` to see what is done and what is left.
@@ -34,9 +37,9 @@ It is an msh (mshr) task graph that another agent, or the user in a terminal, st
 - This folder may hold unfinished changes from that work or from the user. Look at them before you edit, and do not undo them.
 ${joined === "taken" ? `- The user says the earlier agent no longer works on this. If steps are still held by it, put them back with \`msh release <id>\` and do them again.
 ` : `- Leave a step alone if someone still holds it (claimed or running). If the graph changes in ways you did not cause, another agent is still leading it: stop and tell the user.
-`}${APP_ONLY}`;
+`}${appOnly({ agent })}`;
 
-const planning = ({ id, text, folders, trees, review, skills, schedule, at, limit }: Record_) => `The user made this request in the mshr desktop app:
+const planning = ({ id, text, folders, trees, review, skills, schedule, at, limit, agent }: Record_) => `The user made this request in the mshr desktop app:
 
 <request>
 ${text.trim()}
@@ -45,7 +48,7 @@ ${text.trim()}
 Lead this work as an msh (mshr) task graph. Run \`msh skill\` first and follow it.
 - Always plan a graph, even for small work: the app shows the user your progress from it. Write the graph file to ${join(workDir(id), "graph.yaml")}.
 - msh already points at this request's own graph. Do not pass -g or -C.
-${isLoose({ id, folders }) ? LOOSE : ""}${folders.length > 1 ? spanning(placesOf({ folders, trees })) : ""}${trees?.length ? parted(trees.map((tree) => tree.repo)) : ""}${APP_ONLY}${schedule ? scheduled(schedule, at) : ""}${skills?.length ? withSkills(skills) : ""}${limit === undefined ? "" : LIMITED}${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language. Name the files the user should open, if there are any.`;
+${isLoose({ id, folders }) ? LOOSE : ""}${folders.length > 1 ? spanning(placesOf({ folders, trees })) : ""}${trees?.length ? parted(trees.map((tree) => tree.repo)) : ""}${appOnly({ agent })}${schedule ? scheduled(schedule, at) : ""}${skills?.length ? withSkills(skills) : ""}${limit === undefined ? "" : LIMITED}${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language. Name the files the user should open, if there are any.`;
 
 /** 예약한 때가 되어 앱이 맡긴 일. 되풀이하는 일이면 지난번 것을 찾아볼 수 있게 한다. */
 function scheduled(schedule: string, at: number): string {

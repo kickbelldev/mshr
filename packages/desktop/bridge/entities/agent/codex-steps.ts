@@ -98,6 +98,11 @@ class Thread {
     }
   }
 
+  /** 지금 하고 있는 태스크. */
+  task(ids: string[]): string | undefined {
+    return this.now.task ?? ids.find((id) => namesTask(this.name, id));
+  }
+
   /** 그 태스크를 한 동안들. 기록을 찾지 못했으면 없다. */
   of(task: string): { since: string; steps: Step[]; wrote: ReadonlySet<string> }[] {
     return this.turns.filter((turn) => this.lines && (turn.task === undefined ? namesTask(this.name, task) : turn.task === task))
@@ -215,6 +220,12 @@ export class CodexLead {
     const tasks = ids.map((id) => ({ id, turns: this.turns(id) })).filter(({ turns }) => turns.length);
     tasks.sort((a, b) => order(a.turns[0]!.since, b.turns[0]!.since));
     return new Map(tasks.map(({ id, turns }) => [id, new Set(turns.flatMap(({ wrote }) => [...wrote]))]));
+  }
+
+  /** 그 번호의 서브에이전트가 지금 맡고 있는 태스크. */
+  taskOf(agent: string, ids: string[]): string | undefined {
+    this.read();
+    return this.threads.get(agent)?.task(ids);
   }
 
   /** 리드가 직접 고친 파일. */

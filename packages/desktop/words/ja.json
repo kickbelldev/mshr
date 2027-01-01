@@ -519,7 +519,22 @@
     "Past runs": "これまでの実行",
     "Delete this schedule?": "この予約を削除しますか？",
     "Edit schedule": "予約を編集",
-    "Could not find these folders: {names}": "フォルダーが見つかりません: {names}"
+    "Could not find these folders: {names}": "フォルダーが見つかりません: {names}",
+    "Wants to use a tool: {service}": "{service} のツールを使おうとしています",
+    "Let the agent use this tool?": "このツールを使ってもよいですか？",
+    "{n} more characters": "(あと {n} 文字)",
+    "{n} more values are not shown": "ほかに {n} 件は表示していません",
+    "If you refuse, say why (optional)": "断る場合の理由（省略可）",
+    "Keep allowing it": "今後も許可する",
+    "Allow once": "一度だけ許可",
+    "Always allow in this work": "この作業では常に許可",
+    "Other work asks again": "ほかの作業ではまた確認します",
+    "Always allow in this project": "このプロジェクトでは常に許可",
+    "You can take it back in the project settings": "プロジェクト設定で取り消せます",
+    "Refuse": "断る",
+    "Ask me again": "次からまた確認する",
+    "Tools it may always use": "常に許可したツール",
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "このプロジェクトの作業は、これらのツールを確認なしで使います。外すと、次からまた確認します。"
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} はリンクを含むか大きすぎるため、mshr は移動しません。自分で {home} に移動してください",

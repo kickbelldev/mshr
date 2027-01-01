@@ -36,8 +36,9 @@ export class Backbone {
     return this.leads.some((lead) => isBusy(lead, this.runOf(lead)));
   }
 
-  /** 적어 둔 말을 전하고, 실행과 작업과 리드를 다시 읽고, 그 사이 끝난 일을 거둔다. */
+  /** 끝내지 못한 리드를 끝내고, 적어 둔 말을 전하고, 실행과 작업과 리드를 다시 읽고, 그 사이 끝난 일을 거둔다. */
   async read(): Promise<void> {
+    await this.crew.sweep().catch(() => {});
     await this.crew.deliver().catch(() => {});
     const runs = ((await this.call(MAP_RUNS_TOOL, {})) as MapResult).structuredContent?.runs;
     // 읽지 못했으면 지난 목록을 그대로 둔다.

@@ -519,7 +519,22 @@
     "Past runs": "Bisherige Läufe",
     "Delete this schedule?": "Diesen Zeitplan löschen?",
     "Edit schedule": "Zeitplan bearbeiten",
-    "Could not find these folders: {names}": "Diese Ordner wurden nicht gefunden: {names}"
+    "Could not find these folders: {names}": "Diese Ordner wurden nicht gefunden: {names}",
+    "Wants to use a tool: {service}": "Möchte ein Tool verwenden: {service}",
+    "Let the agent use this tool?": "Darf der Agent dieses Tool verwenden?",
+    "{n} more characters": "({n} weitere Zeichen)",
+    "{n} more values are not shown": "{n} weitere Werte werden nicht angezeigt",
+    "If you refuse, say why (optional)": "Falls du ablehnst, warum (optional)",
+    "Keep allowing it": "Dauerhaft erlauben",
+    "Allow once": "Einmal erlauben",
+    "Always allow in this work": "In dieser Arbeit immer erlauben",
+    "Other work asks again": "Andere Arbeiten fragen wieder",
+    "Always allow in this project": "In diesem Projekt immer erlauben",
+    "You can take it back in the project settings": "In den Projekteinstellungen widerrufbar",
+    "Refuse": "Ablehnen",
+    "Ask me again": "Künftig wieder fragen",
+    "Tools it may always use": "Immer erlaubte Tools",
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "Arbeiten in diesem Projekt verwenden diese verbundenen Tools ohne Nachfrage. Entferne eines, um wieder gefragt zu werden."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} enthält Links oder ist zu groß, daher bewegt mshr den Ordner nicht. Bewege ihn selbst nach {home}",

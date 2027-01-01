@@ -10,6 +10,17 @@ pub struct Project {
     pub id: SharedString,
     pub name: SharedString,
     pub folders: Vec<Folder>,
+    /// 이 프로젝트의 작업이 묻지 않고 쓰는 연결된 도구
+    #[serde(default)]
+    pub tools: Vec<Tool>,
+}
+
+/// id는 에이전트가 부르는 이름이고, service와 name은 그것을 나눠 보이는 말이다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Tool {
+    pub id: SharedString,
+    pub service: SharedString,
+    pub name: SharedString,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -38,6 +49,8 @@ pub enum Command {
     /// id가 없으면 새로 만든다.
     Project { id: Option<SharedString>, name: String, folders: Vec<Member> },
     Remove { id: SharedString },
+    /// 이 도구들은 다시 묻는다.
+    Revoke { id: SharedString, tools: Vec<SharedString> },
 }
 
 impl Sent for Command {}
@@ -52,5 +65,6 @@ mod tests {
         assert!(matches!(serde_json::from_str(r#"{"saved":null}"#).unwrap(), Output::Saved(None)));
         let sent = |command| serde_json::to_string(&command).unwrap();
         assert_eq!(sent(Command::Project { id: None, name: "shop".into(), folders: vec![Member { path: "/dev/api".into(), setup: "npm ci".into() }] }), r#"{"do":"project","id":null,"name":"shop","folders":[{"path":"/dev/api","setup":"npm ci"}]}"#);
+        assert_eq!(sent(Command::Revoke { id: "p1".into(), tools: vec!["mcp__gmail__send".into()] }), r#"{"do":"revoke","id":"p1","tools":["mcp__gmail__send"]}"#);
     }
 }

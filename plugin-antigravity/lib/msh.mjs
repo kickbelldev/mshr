@@ -10844,7 +10844,7 @@ var require_utils = __commonJS({
       }
       return output;
     }
-    function encodeComponent(input, isAllowed) {
+    function encodeComponent(input, isAllowed2) {
       let output = "";
       for (let i = 0; i < input.length; i++) {
         const ch = input[i];
@@ -10856,7 +10856,7 @@ var require_utils = __commonJS({
             continue;
           }
         }
-        if (isAllowed(ch)) {
+        if (isAllowed2(ch)) {
           output += ch;
         } else {
           const code = input.charCodeAt(i);
@@ -16736,7 +16736,7 @@ function optionsProblem(node2) {
 import { join as join2 } from "node:path";
 
 // packages/core/dist/upper.js
-var none = { placeOf: () => void 0, graphsAt: () => [], skillDir: () => void 0, hostOnly: () => void 0, shared: () => void 0 };
+var none = { placeOf: () => void 0, graphsAt: () => [], skillDir: () => void 0, hostOnly: () => void 0, shared: () => void 0, askingToUse: () => [] };
 var upper = none;
 function setUpperLayer(layer) {
   upper = { ...none, ...layer };
@@ -16946,14 +16946,16 @@ var CLAUDE_WITH_SKILLS = PRESET_RUNNERS.claude.command.replace(TALK_RULES, `${TA
 var webRefused = () => process.env.MSHR_WEB === "";
 var webEnv = (node2) => ({ MSHR_WEB: !webRefused() && (node2.web ?? !!process.env.MSHR_WEB) ? "1" : "" });
 var withWeb = (command) => command.replace(/--allowedTools "([^"]*)"/, '--allowedTools "$1${MSHR_WEB:+,WebSearch,WebFetch}"');
+var CLAUDE_HOOKS = '${MSHR_CLAUDE_HOOKS:+--settings "$MSHR_CLAUDE_HOOKS"} ';
+var CODEX_HOOKS = '${MSHR_CODEX_HOOKS:+-c "$MSHR_CODEX_HOOKS"} ';
 function launchOf({ command }, away, shared = false) {
   if (command === PRESET_RUNNERS.claude.command || command === CLAUDE_WITH_SKILLS) {
     const dirs = [...away ? ['"$MSHR_DIR"'] : [], ...shared ? ['"$MSHR_SHARED_DIR"'] : []].join(" ");
     const allowed = shared ? command.replace(TALK_RULES, `${TALK_RULES},Bash(msh context:*)`) : command;
-    return { command: withWeb(allowed).replace("claude -p --output-format json", `claude${dirs && ` --add-dir ${dirs}`} -p --output-format stream-json --verbose`), steps: true };
+    return { command: withWeb(allowed).replace("claude -p --output-format json", `claude${dirs && ` --add-dir ${dirs}`} -p --output-format stream-json --verbose ${CLAUDE_HOOKS}`.trimEnd()), steps: true };
   }
   if (command === PRESET_RUNNERS.codex.command) {
-    const safe = command.replace("codex exec ", "codex exec -c allow_login_shell=false ${MSHR_WEB:+-c web_search=live} ");
+    const safe = command.replace("codex exec ", `codex exec -c allow_login_shell=false \${MSHR_WEB:+-c web_search=live} ${CODEX_HOOKS}`);
     const opened2 = shared ? safe.replace("--add-dir ", '--add-dir "$MSHR_SHARED_DIR" --add-dir ') : safe;
     return { command: away ? opened2.replace("--sandbox", "--skip-git-repo-check --sandbox").replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : opened2, steps: false };
   }
@@ -25253,7 +25255,7 @@ function pollWait(store, start, deadline, warn) {
   writeCursor(store, cursor);
   const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state.graph, state.nodes, id));
   const waitingForSlot = reason === "agent" ? [] : readyForLead(state);
-  return { reason, failedRequired, waitingForSlot, messages: leadMessages(state, start), replies: userReplies(state, events, start), signals, state, events };
+  return { reason, failedRequired, waitingForSlot, askingToUse: upper.askingToUse(store).map(({ tool, node: node2 }) => ({ tool, ...node2 ? { node: node2 } : {} })), messages: leadMessages(state, start), replies: userReplies(state, events, start), signals, state, events };
 }
 
 // packages/core/dist/run-state.js
@@ -26384,6 +26386,57 @@ function findSkill(root, name, project) {
   return void 0;
 }
 
+// packages/project/dist/tool-use.js
+import { mkdirSync as mkdirSync11, readdirSync as readdirSync10, readFileSync as readFileSync22, rmSync as rmSync13 } from "node:fs";
+import { join as join31 } from "node:path";
+var ID3 = /^[0-9a-f-]{36}$/;
+var TOOL = /^mcp__.+/;
+var homeOf = (work3) => join31(stateHome(), "tools", work3);
+var listOf = (work3) => join31(homeOf(work3), "allowed.json");
+var projectList = ({ dir: dir2 }) => join31(dir2, "tools.json");
+function readJson2(path2) {
+  try {
+    return JSON.parse(readFileSync22(path2, "utf8"));
+  } catch {
+    return void 0;
+  }
+}
+var toolsIn = (path2) => {
+  const { allowed } = Object(readJson2(path2));
+  return Array.isArray(allowed) ? allowed.filter((tool) => typeof tool === "string" && TOOL.test(tool)) : [];
+};
+var projectTools = (project) => toolsIn(projectList(project));
+function isAllowed(work3, tool, projects) {
+  if (toolsIn(listOf(work3.id)).includes(tool))
+    return true;
+  const project = projectFinder(projects)(work3);
+  return !!project && projectTools(project).includes(tool);
+}
+var isWaiting = ({ process: { pid, started } }) => {
+  try {
+    return processStart(pid) === started;
+  } catch {
+    return false;
+  }
+};
+function askedIn(work3) {
+  let files;
+  try {
+    files = readdirSync10(homeOf(work3));
+  } catch {
+    return [];
+  }
+  return files.flatMap((file5) => {
+    const id = file5.replace(/\.json$/, "");
+    const asked = ID3.test(id) && readJson2(join31(homeOf(work3), file5));
+    return asked ? [{ ...asked, id }] : [];
+  }).sort((a4, b) => a4.at - b.at || (a4.id < b.id ? -1 : 1));
+}
+var answerPath = (work3, id) => join31(homeOf(work3), `${id}.answer.json`);
+function toolAsks(work3, projects = listProjects()) {
+  return askedIn(work3.id).filter((asked) => readJson2(answerPath(work3.id, asked.id)) === void 0 && !isAllowed(work3, asked.tool, projects) && isWaiting(asked)).map(({ process: _2, ...ask }) => ask);
+}
+
 // packages/project/dist/links.js
 import { posix as posix3 } from "node:path";
 var LINK = /\[\[([^[\]|#\\\n]+)((?:#[^[\]|\\\n]*)?)((?:\\?\|[^[\]\n]*)?)\]\]/g;
@@ -26461,39 +26514,39 @@ function renameFile(dir2, from, to) {
 }
 
 // packages/project/dist/skill-moves.js
-import { cpSync as cpSync2, existsSync as existsSync13, lstatSync as lstatSync7, mkdirSync as mkdirSync11, readdirSync as readdirSync10, readFileSync as readFileSync22, readlinkSync as readlinkSync3, renameSync as renameSync5, rmSync as rmSync13, symlinkSync as symlinkSync2, writeFileSync as writeFileSync11 } from "node:fs";
-import { basename as basename9, dirname as dirname12, join as join31, relative as relative6 } from "node:path";
-var backupDir = () => join31(stateHome(), "skill-backups", (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-"));
+import { cpSync as cpSync2, existsSync as existsSync13, lstatSync as lstatSync7, mkdirSync as mkdirSync12, readdirSync as readdirSync11, readFileSync as readFileSync23, readlinkSync as readlinkSync3, renameSync as renameSync5, rmSync as rmSync14, symlinkSync as symlinkSync2, writeFileSync as writeFileSync11 } from "node:fs";
+import { basename as basename9, dirname as dirname12, join as join32, relative as relative6 } from "node:path";
+var backupDir = () => join32(stateHome(), "skill-backups", (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-"));
 var Moves = class _Moves {
   undo = [];
   kept = backupDir();
   /** 백업으로 옮긴 것이 있으면 그 폴더. */
   backup;
   move(from, to) {
-    mkdirSync11(dirname12(to), { recursive: true });
+    mkdirSync12(dirname12(to), { recursive: true });
     try {
       renameSync5(from, to);
     } catch (e) {
       if (e.code !== "EXDEV")
         throw e;
       cpSync2(from, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, errorOnExist: true, force: false });
-      rmSync13(from, { recursive: true });
+      rmSync14(from, { recursive: true });
     }
     this.undo.push(() => new _Moves().move(to, from));
   }
   /** 백업으로 치운다. as: 어디에 있던 것인가. */
   stash(dir2, as) {
     this.backup = this.kept;
-    this.move(dir2, join31(this.kept, basename9(dir2), as));
+    this.move(dir2, join32(this.kept, basename9(dir2), as));
   }
   link(at2, target) {
-    mkdirSync11(dirname12(at2), { recursive: true });
+    mkdirSync12(dirname12(at2), { recursive: true });
     symlinkSync2(relative6(physical(dirname12(at2)), physical(target)), at2, "dir");
-    this.undo.push(() => rmSync13(at2));
+    this.undo.push(() => rmSync14(at2));
   }
   unlink(at2) {
     const target = readlinkSync3(at2);
-    rmSync13(at2);
+    rmSync14(at2);
     this.undo.push(() => symlinkSync2(target, at2, "dir"));
   }
   /** 다 되거나, 아무것도 바뀌지 않거나. */
@@ -26513,11 +26566,11 @@ function showToClaude(moves, home3, name) {
   const claude = home3.apps.find(({ app }) => app === "claude-code");
   if (!claude || !usesClaude())
     return;
-  const at2 = join31(claude.dir, name);
+  const at2 = join32(claude.dir, name);
   if (!isThere(at2))
-    moves.link(at2, join31(home3.dir, name));
+    moves.link(at2, join32(home3.dir, name));
 }
-var changedAt = (dir2) => Math.max(...skillFiles(dir2).map((file5) => lstatSync7(join31(dir2, file5)).mtimeMs));
+var changedAt = (dir2) => Math.max(...skillFiles(dir2).map((file5) => lstatSync7(join32(dir2, file5)).mtimeMs));
 function gatherPlan(home3, name, keep) {
   const places = placesOf2(home3, name);
   const state = stateOf2(places, home3);
@@ -26536,14 +26589,14 @@ function gatherPlan(home3, name, keep) {
     dirs: same2.map((p) => p.dir),
     files: skillFiles(same2[0].dir).length,
     changedAt: changedAt(same2[0].dir),
-    description: aboutOf(readFileSync22(join31(same2[0].dir, SKILL_FILE), "utf8"))
+    description: aboutOf(readFileSync23(join32(same2[0].dir, SKILL_FILE), "utf8"))
   }));
   if (keep && !mine.some((p) => p.place === keep))
     throw new Error(`there is no ${name} in ${keep}; choose one of ${mine.map((p) => p.place).join(", ")}`);
   const chosen = keep ? mine.find((p) => p.place === keep) : versions.length === 1 ? mine[0] : void 0;
   const steps = [];
   if (chosen) {
-    const target = join31(home3.dir, name);
+    const target = join32(home3.dir, name);
     const sameAsShared = versions.some((v) => v.places.includes("shared") && v.places.includes(chosen.place));
     const stays = sameAsShared ? "shared" : chosen.place;
     if (stays !== "shared")
@@ -26553,9 +26606,9 @@ function gatherPlan(home3, name, keep) {
         steps.push(`move ${p.dir} to the backup folder`);
     const claude = home3.apps.find(({ app }) => app === "claude-code");
     if (claude && usesClaude() && !places.some((p) => p.place === "claude-code" && p.kind !== "own"))
-      steps.push(`link ${join31(claude.dir, name)} to it, for Claude Code`);
+      steps.push(`link ${join32(claude.dir, name)} to it, for Claude Code`);
   }
-  const text4 = versions.map((_2, i) => readFileSync22(join31([...byContent.values()][i][0].dir, SKILL_FILE), "utf8")).join("\n");
+  const text4 = versions.map((_2, i) => readFileSync23(join32([...byContent.values()][i][0].dir, SKILL_FILE), "utf8")).join("\n");
   return {
     name,
     versions,
@@ -26581,16 +26634,16 @@ function gather(home3, name, code, keep) {
       if (place.place !== stays)
         moves.stash(place.dir, place.place);
     if (stays !== "shared")
-      moves.move(mine.find((p) => p.place === stays).dir, join31(home3.dir, name));
+      moves.move(mine.find((p) => p.place === stays).dir, join32(home3.dir, name));
     showToClaude(moves, home3, name);
   });
   return backup ? { backup } : {};
 }
-var draftsDir = (root) => join31(root, STATE_DIR, "skill-drafts");
+var draftsDir = (root) => join32(root, STATE_DIR, "skill-drafts");
 function draftDir(root, name) {
   if (!NEW_SKILL_NAME.test(name) || name.length > 64)
     throw new Error(`not a skill name: ${name}. Use lower-case letters, digits and single hyphens`);
-  return join31(draftsDir(root), name);
+  return join32(draftsDir(root), name);
 }
 var fromFile = (root, name) => `${draftDir(root, name)}.from`;
 function noteDraft(root, name, from) {
@@ -26598,7 +26651,7 @@ function noteDraft(root, name, from) {
 }
 function fromOf(root, name) {
   try {
-    return { from: readFileSync22(fromFile(root, name), "utf8") };
+    return { from: readFileSync23(fromFile(root, name), "utf8") };
   } catch {
     return {};
   }
@@ -26623,13 +26676,13 @@ function checkDraft(root, name) {
 }
 function listDrafts(root) {
   try {
-    return readdirSync10(draftsDir(root)).filter((name) => NEW_SKILL_NAME.test(name) && isSkill(join31(draftsDir(root), name))).sort().map((name) => checkDraft(root, name));
+    return readdirSync11(draftsDir(root)).filter((name) => NEW_SKILL_NAME.test(name) && isSkill(join32(draftsDir(root), name))).sort().map((name) => checkDraft(root, name));
   } catch {
     return [];
   }
 }
 function refuseTaken(home3, name) {
-  const taken = [home3.dir, ...home3.apps.map(({ dir: dir2 }) => dir2)].map((dir2) => join31(dir2, name)).find(isThere);
+  const taken = [home3.dir, ...home3.apps.map(({ dir: dir2 }) => dir2)].map((dir2) => join32(dir2, name)).find(isThere);
   if (taken)
     throw new Error(`there already is a skill named ${name}: ${taken}`);
 }
@@ -26640,12 +26693,12 @@ function saveDraft(root, name, digest2, home3) {
   if (draft.digest !== digest2)
     throw new Error(`${name} changed since it was shown. Nothing was saved; read it again`);
   refuseTaken(home3, name);
-  const target = join31(home3.dir, name);
-  mkdirSync11(home3.dir, { recursive: true });
+  const target = join32(home3.dir, name);
+  mkdirSync12(home3.dir, { recursive: true });
   copySkill(draft.dir, target, digest2);
   Moves.all((moves) => showToClaude(moves, home3, name));
-  rmSync13(draft.dir, { recursive: true, force: true });
-  rmSync13(fromFile(root, name), { force: true });
+  rmSync14(draft.dir, { recursive: true, force: true });
+  rmSync14(fromFile(root, name), { force: true });
   return target;
 }
 
@@ -26678,11 +26731,15 @@ setUpperLayer({
       return void 0;
     const dir2 = openContext(project);
     return { dir: dir2, brief: briefOf(project, workIdOf(graph)) };
+  },
+  askingToUse({ root, graph }) {
+    const work3 = workOfGraph(root, graph);
+    return work3 ? toolAsks(work3) : [];
   }
 });
 
 // packages/cli/dist/input.js
-import { readFileSync as readFileSync23 } from "node:fs";
+import { readFileSync as readFileSync24 } from "node:fs";
 import { isAbsolute as isAbsolute4, sep as sep7 } from "node:path";
 var USAGE_EXIT = 2;
 var UsageError = class extends Error {
@@ -26714,7 +26771,7 @@ function pathError(what, path2, error) {
 }
 function readInput(file5) {
   try {
-    return readFileSync23(file5 === "-" ? 0 : file5, "utf8");
+    return readFileSync24(file5 === "-" ? 0 : file5, "utf8");
   } catch (error) {
     throw pathError("read", file5, error);
   }
@@ -26871,7 +26928,7 @@ function waitBudgetMs(argv) {
 var READ_ONLY = /* @__PURE__ */ new Set(["resume", "doctor", "impact", "status", "map", "graph", "show", "why", "skill", "skills", "context", "help", "projects"]);
 
 // packages/cli/dist/index.js
-import { readFileSync as readFileSync30 } from "node:fs";
+import { readFileSync as readFileSync31 } from "node:fs";
 import { resolve as resolve16 } from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
@@ -29219,7 +29276,7 @@ function renderMermaid(state) {
 var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><linearGradient id="mshr-ink" x2="0" y2="1"><stop stop-color="#2A2E38"/><stop offset="1" stop-color="#14161C"/></linearGradient><rect width="64" height="64" rx="14.4" fill="url(#mshr-ink)"/><rect x="0.5" y="0.5" width="63" height="63" rx="13.9" fill="none" stroke="#FFFFFF" stroke-opacity=".17" stroke-width="1"/><path d="M15.73 23.44C13.36 17.87 17.36 14.10 28.26 10.24A1.16 1.16 0 0 1 29.72 10.88C32.09 16.45 28.09 20.21 17.19 24.07A1.16 1.16 0 0 1 15.73 23.44Z" fill="#FFE14D"/><path d="M17.51 36.32C14.72 29.22 21.33 23.56 38.46 16.61A1.16 1.16 0 0 1 39.98 17.26C42.76 24.35 36.16 30.01 19.02 36.97A1.16 1.16 0 0 1 17.51 36.32Z" fill="#A6E84F"/><path d="M24.02 46.74C21.24 39.65 27.84 33.99 44.98 27.03A1.16 1.16 0 0 1 46.49 27.68C49.28 34.78 42.67 40.44 25.54 47.39A1.16 1.16 0 0 1 24.02 46.74Z" fill="#3FD6A0"/><path d="M34.28 53.12C31.91 47.55 35.91 43.79 46.81 39.93A1.16 1.16 0 0 1 48.27 40.56C50.64 46.13 46.64 49.90 35.74 53.76A1.16 1.16 0 0 1 34.28 53.12Z" fill="#35C3EC"/></svg>';
 
 // packages/cli/dist/map-image.js
-import { readFileSync as readFileSync24, statSync as statSync9 } from "node:fs";
+import { readFileSync as readFileSync25, statSync as statSync9 } from "node:fs";
 import { extname as extname2, resolve as resolve11 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var IMAGE_LIMIT = 5 * 1024 * 1024;
@@ -29255,7 +29312,7 @@ function readImage(root, src) {
     const stat2 = statSync9(path2);
     if (!stat2.isFile() || stat2.size > IMAGE_LIMIT)
       return void 0;
-    const bytes = readFileSync24(path2);
+    const bytes = readFileSync25(path2);
     const type = imageType(bytes, path2);
     return type && `data:${type};base64,${bytes.toString("base64")}`;
   } catch {
@@ -29312,7 +29369,7 @@ import { spawn as spawn2 } from "node:child_process";
 
 // packages/antigravity/dist/index.js
 import { existsSync as existsSync14 } from "node:fs";
-import { join as join32 } from "node:path";
+import { join as join33 } from "node:path";
 
 // packages/antigravity/dist/plugin-setup.js
 var PLUGIN_URL = `https://github.com/${PLUGIN_REPO}/tree/main/plugin-antigravity`;
@@ -29365,7 +29422,7 @@ function dispatch(task, ctx) {
   }
   const picked = pickSubagent(ctx.subagent, tier);
   const exactTier = typeof ctx.subagent === "object" && ctx.subagent[tier] !== void 0;
-  const own = !picked && existsSync14(join32(ctx.root, agentFile(name)));
+  const own = !picked && existsSync14(join33(ctx.root, agentFile(name)));
   return {
     tool: "invoke_subagent",
     agent: picked ?? (own ? name : BUILTIN),
@@ -29404,7 +29461,7 @@ var dist_default = connector;
 
 // packages/claude-code/dist/index.js
 import { existsSync as existsSync15 } from "node:fs";
-import { join as join33 } from "node:path";
+import { join as join34 } from "node:path";
 
 // packages/claude-code/dist/plugin-setup.js
 var marketplace = (cli) => rowsOf(cli.read(["plugin", "marketplace", "list", "--json"])).find((m) => m.name === MARKETPLACE_NAME);
@@ -29456,7 +29513,7 @@ function subagentType(ctx, tier = "default") {
   const picked = pickSubagent(ctx.subagent, tier);
   if (picked)
     return picked;
-  if (existsSync15(join33(ctx.root, AGENT_FILE)))
+  if (existsSync15(join34(ctx.root, AGENT_FILE)))
     return AGENT_NAME;
   return "general-purpose";
 }
@@ -29496,7 +29553,7 @@ var dist_default2 = connector2;
 // packages/codex/dist/index.js
 import { createHash as createHash6 } from "node:crypto";
 import { existsSync as existsSync16 } from "node:fs";
-import { join as join34 } from "node:path";
+import { join as join35 } from "node:path";
 
 // packages/codex/dist/plugin-setup.js
 function marketplace2(cli) {
@@ -29554,7 +29611,7 @@ function dispatch3(task, ctx) {
   const tier = c.tier ?? "default";
   const name = AGENTS2[tier];
   const picked = pickSubagent(ctx.subagent, tier);
-  const own = !picked && existsSync16(join34(ctx.root, agentFile2(name)));
+  const own = !picked && existsSync16(join35(ctx.root, agentFile2(name)));
   return {
     action: "spawn_agent",
     agent: picked ?? (own ? name : "worker"),
@@ -29635,11 +29692,11 @@ function selectModel(nodeModel, opts = {}) {
 
 // packages/t3code/dist/workflow.js
 import { homedir as homedir4 } from "node:os";
-import { join as join35 } from "node:path";
+import { join as join36 } from "node:path";
 var WORKFLOW_NAME = "mshr";
 var WORKFLOW_FILE = `${WORKFLOW_NAME}.ts`;
 function workflowsDir(env = process.env) {
-  return env.T3CODE_WORKFLOWS?.trim() || join35(homedir4(), ".t3", "workflows");
+  return env.T3CODE_WORKFLOWS?.trim() || join36(homedir4(), ".t3", "workflows");
 }
 function startCommand(root, graph = "main") {
   const input = JSON.stringify({ root, graph });
@@ -29857,7 +29914,7 @@ export default workflow(
 `;
 
 // packages/t3code/dist/index.js
-var TOOL = "delegate_task";
+var TOOL2 = "delegate_task";
 var SERVER = "t3-code";
 var T3_ROLES = ["implementation", "research", "review", "design", "test", "general"];
 var ROLE_ALIASES = {
@@ -29914,7 +29971,7 @@ function dispatch4(task, ctx) {
 If \`msh\` is not found in your shell, run it as: ${msh}
 ` : task.prompt;
   return {
-    tool: TOOL,
+    tool: TOOL2,
     server: SERVER,
     arguments: {
       task: prompt,
@@ -29997,13 +30054,13 @@ function spawnWorker(cli, store, plan, warn = () => {
 }
 
 // packages/cli/dist/recent.js
-import { closeSync as closeSync5, mkdirSync as mkdirSync12, openSync as openSync5, readFileSync as readFileSync25, rmSync as rmSync14, statSync as statSync10 } from "node:fs";
-import { join as join36 } from "node:path";
+import { closeSync as closeSync5, mkdirSync as mkdirSync13, openSync as openSync5, readFileSync as readFileSync26, rmSync as rmSync15, statSync as statSync10 } from "node:fs";
+import { join as join37 } from "node:path";
 var MAX = 20;
-var file4 = () => join36(stateHome(), "projects.json");
+var file4 = () => join37(stateHome(), "projects.json");
 function load() {
   try {
-    const list2 = JSON.parse(readFileSync25(file4(), "utf8"));
+    const list2 = JSON.parse(readFileSync26(file4(), "utf8"));
     return Array.isArray(list2) ? list2.filter((p) => typeof p?.path === "string" && typeof p?.at === "number" && (p.graph === void 0 || typeof p.graph === "string")) : [];
   } catch {
     return [];
@@ -30021,7 +30078,7 @@ function locked(fn2) {
     } catch {
       try {
         if (Date.now() - statSync10(lock).mtimeMs > 5e3)
-          rmSync14(lock, { force: true });
+          rmSync15(lock, { force: true });
       } catch {
       }
       sleepSync(20);
@@ -30030,14 +30087,14 @@ function locked(fn2) {
     try {
       fn2();
     } finally {
-      rmSync14(lock, { force: true });
+      rmSync15(lock, { force: true });
     }
     return;
   }
 }
 function recordProject(path2, at2 = Date.now(), graph) {
   try {
-    mkdirSync12(stateHome(), { recursive: true });
+    mkdirSync13(stateHome(), { recursive: true });
     locked(() => {
       const key = physical(path2);
       const list2 = [{ path: key, at: at2, ...graph ? { graph } : {} }, ...load().filter((p) => physical(p.path) !== key)].slice(0, MAX);
@@ -30378,8 +30435,8 @@ function mcpHandler({ version, run, readMap = commandMapReader(run), readRuns, r
 }
 
 // packages/cli/dist/clients.js
-import { existsSync as existsSync17, mkdirSync as mkdirSync13, readFileSync as readFileSync26, writeFileSync as writeFileSync12 } from "node:fs";
-import { dirname as dirname13, join as join37 } from "node:path";
+import { existsSync as existsSync17, mkdirSync as mkdirSync14, readFileSync as readFileSync27, writeFileSync as writeFileSync12 } from "node:fs";
+import { dirname as dirname13, join as join38 } from "node:path";
 function dispatchContext(root, client, opts) {
   const ctx = { root, leadClient: leadClientOf() };
   if (opts.subagent !== void 0) {
@@ -30471,14 +30528,14 @@ function outputDispatch(connector5, tasks, data, out, notes = "", more = 0) {
 function writeSetupFiles(base, files, replace) {
   const states = [];
   for (const [rel, content] of Object.entries(files)) {
-    const path2 = join37(base, rel);
-    const now = existsSync17(path2) ? readFileSync26(path2, "utf8") : void 0;
+    const path2 = join38(base, rel);
+    const now = existsSync17(path2) ? readFileSync27(path2, "utf8") : void 0;
     if (now === content)
       states.push({ path: rel, state: "unchanged" });
     else if (now !== void 0 && !replace)
       states.push({ path: rel, state: "kept" });
     else {
-      mkdirSync13(dirname13(path2), { recursive: true });
+      mkdirSync14(dirname13(path2), { recursive: true });
       writeFileSync12(path2, content);
       states.push({ path: rel, state: "written" });
     }
@@ -30517,7 +30574,7 @@ function connectT3Workflow(root, replace, out) {
   const dir2 = workflowsDir();
   const msh = [process.execPath, process.argv[1]];
   const [file5] = writeSetupFiles(dir2, { [WORKFLOW_FILE]: workflowSource(msh) }, replace);
-  const path2 = join37(dir2, WORKFLOW_FILE);
+  const path2 = join38(dir2, WORKFLOW_FILE);
   const start = startCommand(root, process.env.MSHR_GRAPH?.trim() || "main");
   const lines = [
     "EXPERIMENTAL: T3 Code workflow driver for mshr graphs.",
@@ -30537,7 +30594,7 @@ function connectT3Workflow(root, replace, out) {
 import { spawnSync as spawnSync2 } from "node:child_process";
 import { accessSync, constants as constants2, statSync as statSync12 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { delimiter, join as join38 } from "node:path";
+import { delimiter, join as join39 } from "node:path";
 var COMMAND_TIMEOUT_MS = 18e4;
 var thisComputer = () => ({ path: process.env.PATH ?? "", home: homedir5(), root: "/" });
 var setups = () => Object.values(CONNECTORS).flatMap((c) => c.pluginSetup ? [[c.name, c.pluginSetup]] : []);
@@ -30550,8 +30607,8 @@ function runnable(path2) {
   }
 }
 function findCommand(setup2, host) {
-  const onPath = host.path.split(delimiter).filter(Boolean).map((dir2) => join38(dir2, setup2.command));
-  const places = (setup2.places ?? []).map((p) => p.startsWith("~/") ? join38(host.home, p.slice(2)) : join38(host.root, p));
+  const onPath = host.path.split(delimiter).filter(Boolean).map((dir2) => join39(dir2, setup2.command));
+  const places = (setup2.places ?? []).map((p) => p.startsWith("~/") ? join39(host.home, p.slice(2)) : join39(host.root, p));
   return [...onPath, ...places].find(runnable);
 }
 function call(file5, shown, args) {
@@ -30714,8 +30771,8 @@ function contextCommand(rest, out) {
 }
 
 // packages/cli/dist/skills.js
-import { existsSync as existsSync18, mkdirSync as mkdirSync14 } from "node:fs";
-import { join as join39 } from "node:path";
+import { existsSync as existsSync18, mkdirSync as mkdirSync15 } from "node:fs";
+import { join as join40 } from "node:path";
 var plain = (text4) => text4.replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, "");
 var PLACES = ["shared", "claude-code", "codex"];
 function onlyTheUser(accept) {
@@ -30806,11 +30863,11 @@ description: <what it helps with, and when to use it>
 <the instructions>`;
 function draftCommand(root, name, out) {
   const dir2 = draftDir(root, name);
-  mkdirSync14(dir2, { recursive: true });
+  mkdirSync15(dir2, { recursive: true });
   if (process.env.MSHR_DESKTOP && process.env.MSHR_GRAPH)
     noteDraft(root, name, process.env.MSHR_GRAPH);
   const draft = checkDraft(root, name);
-  if (!existsSync18(join39(dir2, SKILL_FILE))) {
+  if (!existsSync18(join40(dir2, SKILL_FILE))) {
     out(`Write the skill in ${dir2}/${SKILL_FILE} (scripts and longer notes can go next to it):
 
 ${EXAMPLE(name)}
@@ -31005,9 +31062,9 @@ var talkCommandHandlers = {
 };
 
 // packages/cli/dist/members.js
-import { chmodSync as chmodSync2, mkdirSync as mkdirSync15, writeFileSync as writeFileSync13 } from "node:fs";
+import { chmodSync as chmodSync2, mkdirSync as mkdirSync16, writeFileSync as writeFileSync13 } from "node:fs";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-import { basename as basename10, delimiter as delimiter2, dirname as dirname14, join as join40, resolve as resolve13 } from "node:path";
+import { basename as basename10, delimiter as delimiter2, dirname as dirname14, join as join41, resolve as resolve13 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync6 } from "node:child_process";
@@ -31257,7 +31314,7 @@ var dist_default7 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync7 } from "node:child_process";
-import { readFileSync as readFileSync27 } from "node:fs";
+import { readFileSync as readFileSync28 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
@@ -31295,7 +31352,7 @@ function bootMessage(env) {
   const file5 = env.MSHR_BOOT_FILE;
   if (!file5)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text4 = readFileSync27(file5, "utf8");
+  const text4 = readFileSync28(file5, "utf8");
   if (text4.trim().length === 0)
     throw new Error(`boot file ${file5} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
@@ -31486,7 +31543,7 @@ async function membersUp(store, opts) {
   const term = opts.term.startsWith(".") ? resolve13(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join40(store.runDir(`_member-${who.name}`), "boot.md");
+      const bootFile = join41(store.runDir(`_member-${who.name}`), "boot.md");
       writeFileSync13(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
@@ -31563,11 +31620,11 @@ function orgView(store) {
 }
 var mshOnPath = (store) => ({ PATH: `${mshShimDir(store)}${delimiter2}${process.env.PATH ?? "/usr/bin:/bin"}` });
 function mshShimDir(store) {
-  const dir2 = join40(store.dir, "bin");
-  mkdirSync15(dir2, { recursive: true });
+  const dir2 = join41(store.dir, "bin");
+  mkdirSync16(dir2, { recursive: true });
   const self = fileURLToPath3(import.meta.url);
-  const cli = basename10(self) === "members.js" ? join40(dirname14(self), "index.js") : self;
-  const shim = join40(dir2, "msh");
+  const cli = basename10(self) === "members.js" ? join41(dirname14(self), "index.js") : self;
+  const shim = join41(dir2, "msh");
   writeFileSync13(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
@@ -31950,9 +32007,9 @@ var inspectionCommands = {
 
 // packages/cli/dist/commands-graph.js
 import { spawn as spawn3 } from "node:child_process";
-import { readFileSync as readFileSync29, writeFileSync as writeFileSync14 } from "node:fs";
+import { readFileSync as readFileSync30, writeFileSync as writeFileSync14 } from "node:fs";
 import { constants as constants3 } from "node:os";
-import { join as join41, relative as relative8, resolve as resolve15 } from "node:path";
+import { join as join42, relative as relative8, resolve as resolve15 } from "node:path";
 var import_yaml4 = __toESM(require_dist(), 1);
 
 // packages/cli/dist/edits.js
@@ -32101,9 +32158,9 @@ ${warnings.map((w2) => `  ${w2.node ? `[${w2.node}] ` : ""}${w2.message}`).join(
 }
 
 // packages/cli/dist/help.js
-import { existsSync as existsSync20, readFileSync as readFileSync28 } from "node:fs";
+import { existsSync as existsSync20, readFileSync as readFileSync29 } from "node:fs";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
-var VERSION = true ? "0.1.4" : JSON.parse(readFileSync28(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = true ? "0.1.4" : JSON.parse(readFileSync29(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
   const missingSection = () => new UsageError(`no skill section "${part}" (see ${mshCommand("skill")} --help)`);
   if (part && !/^[a-z][a-z0-9-]*$/.test(part))
@@ -32523,16 +32580,18 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
       throttledReconcile(store, ads);
       const result = pollWait(store, start, deadline, warnWorker);
       if (result) {
-        const { reason, failedRequired, waitingForSlot, signals, messages, replies, events, state } = result;
+        const { reason, failedRequired, waitingForSlot, askingToUse, signals, messages, replies, events, state } = result;
         const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
         const told = messages.filter((m) => !m.question).flatMap(renderLeadMessage).map((l) => `
 ${l}`).join("") + replies.map((r) => `
 ${renderUserReply(r)}`).join("");
         const slot = waitingForSlot.length ? `
 ready, waiting for a free subagent: ${waitingForSlot.join(", ")}. if you have one: ${mshCommand("next")}` : "";
-        out(`${reasonText(reason)}${slot}${sig ? `
+        const tools = askingToUse.map(({ tool, node: node2 }) => `
+${node2 ? `node ${node2}` : "a subagent"} waits for the user's OK in the app before it uses ${tool}. it goes on once they answer: do not stop it or redo its work`).join("");
+        out(`${reasonText(reason)}${slot}${tools}${sig ? `
 ${sig}` : ""}${told}
-${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signals, messages, ...replies.length ? { replies } : {}, ...statusJson(state) });
+${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, ...askingToUse.length ? { askingToUse } : {}, signals, messages, ...replies.length ? { replies } : {}, ...statusJson(state) });
         return 0;
       }
       await sleep8(200);
@@ -32607,7 +32666,7 @@ This address lets whoever opens it answer as the user, so give it only to the us
       process.stdout.write(html);
       return 0;
     }
-    const file5 = resolve15(values.out ?? join41(store.dir, "map.html"));
+    const file5 = resolve15(values.out ?? join42(store.dir, "map.html"));
     writeFileSync14(file5, html);
     if (values.open)
       openFile(file5);
@@ -32668,7 +32727,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
       let log2 = "";
       try {
         if (hasCurrentLog(ns))
-          log2 = readFileSync29(store.logPath(id), "utf8");
+          log2 = readFileSync30(store.logPath(id), "utf8");
       } catch {
       }
       if (json)
@@ -32845,7 +32904,7 @@ async function main(argv) {
       if (values.path)
         console.log(path2);
       else
-        process.stdout.write(readFileSync30(path2, "utf8"));
+        process.stdout.write(readFileSync31(path2, "utf8"));
       return 0;
     }
   }

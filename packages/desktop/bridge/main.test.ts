@@ -202,6 +202,44 @@ it("makes way for the backbone of another version of the app", async () => {
   expect(await (await open("two")).hears("welcome")).toBe(true);
 });
 
+it("asks the user before an agent uses a connected tool, and tells the agent the answer", async () => {
+  // 도구를 쓰려 할 때의 진짜 claude처럼, 받은 설정의 훅을 부르고 그 답을 적는다. 리드는 계획을 세우기 전에 한 번 묻고, msh가 띄운 에이전트가 또 묻는다.
+  writeFileSync(join(home, "bin", "claude"), `#!${process.execPath}
+if (process.argv.includes("--input-format")) process.exit(0);
+const { execFileSync } = require("node:child_process"), { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+readFileSync(0);
+const settings = JSON.parse(process.argv[process.argv.indexOf("--settings") + 1]), { command } = settings.hooks.PermissionRequest[0].hooks[0];
+const use = (to) => {
+  const said = execFileSync("/bin/sh", ["-c", command], { input: JSON.stringify({ tool_name: "mcp__mail__send", tool_input: { to } }), encoding: "utf8" });
+  appendFileSync("answers", JSON.stringify([to, JSON.parse(said).hookSpecificOutput.decision]) + "\\n");
+};
+const say = (event) => console.log(JSON.stringify({ session_id: "s", ...event }));
+say({ type: "system", subtype: "init" });
+if (process.env.MSHR_NODE) use("node");
+else {
+  use("lead");
+  writeFileSync("plan.yaml", "version: 1\\nnodes:\\n  mail: { title: Mail, agent: send it, runner: claude }\\n");
+  for (const args of [["plan", "plan.yaml"], ["run"]]) execFileSync("msh", args);
+}
+say({ type: "result", is_error: false, result: "done" });
+`);
+  run();
+  const window = await open();
+  await window.hears("desk");
+  window.say({ do: "start", project: null, folders: [join(home, "shop")], agent: "claude", model: null, text: "send it", files: [], apart: false, review: false, skills: [], web: false, makes: null });
+  const scene = () => window.heard.findLast((one) => one.scene)?.scene;
+  const answers = () => readFileSync(join(home, "shop", "answers"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  await vi.waitFor(() => expect(scene()?.request.asks).toMatchObject([{ kind: "tool", tool: { service: "Mail", name: "send", given: [{ name: "to", value: "lead" }], lasting: false } }]), 10_000);
+  // 왼쪽 목록은 지도와 따로 온다.
+  await vi.waitFor(() => expect(window.heard.findLast((one) => one.desk)!.desk.groups[0]).toMatchObject({ title: "Needs you", works: [{ detail: "Wants to use a tool: Mail" }] }), 5000);
+  window.say({ do: "permit", key: scene().request.asks[0].key, as: "no", text: "Only draft it" });
+  await vi.waitFor(() => expect(answers()).toEqual([["lead", { behavior: "deny", message: expect.stringContaining("wrote: Only draft it") }]]), 5000);
+  await vi.waitFor(() => expect(scene()?.map?.asks).toMatchObject([{ kind: "tool", id: "mail", tool: { given: [{ name: "to", value: "node" }] } }]), 10_000);
+  window.say({ do: "permit", key: scene().map.asks[0].key, as: "work", text: "" });
+  await vi.waitFor(() => expect(answers()[1]).toEqual(["node", { behavior: "allow" }]), 5000);
+  await vi.waitFor(() => expect(scene().map.asks).toEqual([]), 5000);
+}, 40_000);
+
 describe("stop", () => {
   /** 비용이 나가는 태스크 대신, 도는 동안 줄을 더하는 명령. */
   const spent = () => (existsSync(join(home, "shop", "spent")) ? readFileSync(join(home, "shop", "spent"), "utf8").length : 0);

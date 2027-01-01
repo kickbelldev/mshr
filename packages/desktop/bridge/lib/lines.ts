@@ -9,6 +9,15 @@ export function sizeOf(path: string): number {
   }
 }
 
+/** 마지막으로 쓴 시각. 없으면 0. */
+export function changedAt(path: string): number {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
 /** 계속 늘어나는 글을 이어서 읽는다. 쓰는 쪽이 줄을 다 쓰기 전이면 남겨 뒀다가 다음에 읽는다. */
 export class Lines {
   private rest = "";

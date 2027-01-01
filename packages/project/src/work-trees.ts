@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { IDENT, listed, outside, replaceTrees, runGit, Store, topOf, treeOf } from "@mshr/core";
+import { dropWorkTools } from "./tool-use.js";
 import { workDir, workGraph, type Work, type WorkTree } from "./works.js";
 
 type Env = NodeJS.ProcessEnv;
@@ -255,6 +256,7 @@ export async function tidyTrees({ id, at: given, trees }: Work, env: Env, now = 
 /** 작업을 기록, 지도, worktree까지 모두 지운다. 넣지 않은 것도 사라진다. 저장소의 .mshr/에 있는 지도는 그대로다. */
 export async function removeWork({ id, trees = [] }: Work, env: Env): Promise<void> {
   for (const tree of trees) if (!tree.gone) await dropTree(id, tree, env);
+  dropWorkTools(id);
   await rm(workDir(id), { recursive: true, force: true });
 }
 

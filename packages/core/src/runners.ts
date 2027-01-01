@@ -43,6 +43,13 @@ export const webEnv = (node: Pick<NodeSpec, "web">) => ({ MSHR_WEB: !webRefused(
 /** 웹에서 찾아보게 하는 자리 (webEnv의 MSHR_WEB). */
 const withWeb = (command: string) => command.replace(/--allowedTools "([^"]*)"/, '--allowedTools "$1${MSHR_WEB:+,WebSearch,WebFetch}"');
 
+/**
+ * 연결된 도구(MCP)를 쓰기 전에 사용자에게 묻는 훅. 데스크톱 앱이 리드와 그 아래에서 도는 msh에 환경 변수로 물려주고, 없으면 넣지 않는다.
+ * 값은 그 에이전트의 옵션 하나에 그대로 넘길 글이다 (desktop의 entities/agent/tool-hook.ts).
+ */
+const CLAUDE_HOOKS = '${MSHR_CLAUDE_HOOKS:+--settings "$MSHR_CLAUDE_HOOKS"} ';
+const CODEX_HOOKS = '${MSHR_CODEX_HOOKS:+-c "$MSHR_CODEX_HOOKS"} ';
+
 /** 실제로 부를 명령. steps: 결과만이 아니라 한 일을 하나씩 찍는다 (agent-output.ts의 splitSteps가 나눠 적는다). */
 export interface Launch { command: string; steps: boolean }
 
@@ -52,16 +59,17 @@ export interface Launch { command: string; steps: boolean }
  * - codex는 로그인 셸을 쓰지 않게 한다. 로그인 셸은 PATH의 순서를 바꿔, 지금 도는 msh 대신 사용자가 전에 깐 msh가 잡힌다.
  * - away: 그래프의 기록이 저장소 밖에 있다 (앱에서 맡긴 작업). 그 폴더를 열어 줘야 앞 작업의 결과를 읽고 제 결과를 쓴다.
  *   앱은 Git 저장소가 아닌 폴더에서도 일을 맡긴다. codex는 그런 곳에서 멈추므로, 앱이 리드를 띄울 때처럼 그 확인을 끈다.
+ * - 앱에서 맡긴 작업이면 도구를 쓰기 전에 묻는 훅을 단다 (CLAUDE_HOOKS, CODEX_HOOKS).
  * - shared: 다른 일과 함께 쓰는 폴더가 있다 (upper.ts). 그 폴더를 열어 주고, 거기 있는 노트를 다루는 msh context도 허락한다.
  */
 export function launchOf({ command }: Pick<ResolvedRunner, "command">, away: boolean, shared = false): Launch {
   if (command === PRESET_RUNNERS.claude!.command || command === CLAUDE_WITH_SKILLS) {
     const dirs = [...(away ? ['"$MSHR_DIR"'] : []), ...(shared ? ['"$MSHR_SHARED_DIR"'] : [])].join(" ");
     const allowed = shared ? command.replace(TALK_RULES, `${TALK_RULES},Bash(msh context:*)`) : command;
-    return { command: withWeb(allowed).replace("claude -p --output-format json", `claude${dirs && ` --add-dir ${dirs}`} -p --output-format stream-json --verbose`), steps: true };
+    return { command: withWeb(allowed).replace("claude -p --output-format json", `claude${dirs && ` --add-dir ${dirs}`} -p --output-format stream-json --verbose ${CLAUDE_HOOKS}`.trimEnd()), steps: true };
   }
   if (command === PRESET_RUNNERS.codex!.command) {
-    const safe = command.replace("codex exec ", "codex exec -c allow_login_shell=false ${MSHR_WEB:+-c web_search=live} ");
+    const safe = command.replace("codex exec ", `codex exec -c allow_login_shell=false \${MSHR_WEB:+-c web_search=live} ${CODEX_HOOKS}`);
     const opened = shared ? safe.replace("--add-dir ", '--add-dir "$MSHR_SHARED_DIR" --add-dir ') : safe;
     return { command: away ? opened.replace("--sandbox", "--skip-git-repo-check --sandbox").replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : opened, steps: false };
   }

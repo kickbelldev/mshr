@@ -32,7 +32,8 @@ fn rule(theme: &Theme) -> Div {
 impl Desk {
     /// 지도와 대화 위에 떠 있는 칸. 여기서 할 말도 답할 것도 없으면 없다. map: 대화에서는 말이 다 보이므로 할 말만 적는다.
     pub fn dock(&self, map: Option<&Map>, request: Option<&Request>, join: Option<&Join>, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let asks = map.map(|map| self.loose_asks(map.loose_asks(), theme, cx)).unwrap_or_default();
+        let early = request.filter(|_| map.is_none()).into_iter().flat_map(|request| &request.asks);
+        let asks = self.loose_asks(map.into_iter().flat_map(|map| map.loose_asks()).chain(early), theme, cx);
         if request.is_none() && join.is_none() && asks.is_empty() {
             return None;
         }

@@ -48,6 +48,11 @@ export class Records {
     return all;
   }
 
+  /** 리드의 서브에이전트가 지금 맡고 있는 태스크. 리드가 직접 한 것이거나 어느 태스크인지 모르면 undefined. */
+  taskOf(agent: string, ids: string[], { lead, folders }: Viewed): string | undefined {
+    return lead && this.lead(lead, folders).taskOf(agent, ids);
+  }
+
   /** 이 일의 에이전트가 고친 모든 파일. 리드가 태스크 밖에서 고친 것까지. */
   all(nodes: MapNode[], viewed: Viewed): ReadonlySet<string> {
     return new Set([...[...this.wrote(nodes, viewed).values()].flatMap((paths) => [...paths]), ...(viewed.lead ? this.lead(viewed.lead, viewed.folders).own() : [])]);

@@ -246,13 +246,15 @@ export const graphCommands: Record<string, CommandHandler> = {
       throttledReconcile(store, ads);
       const result = pollWait(store, start, deadline, warnWorker);
       if (result) {
-        const { reason, failedRequired, waitingForSlot, signals, messages, replies, events, state } = result;
+        const { reason, failedRequired, waitingForSlot, askingToUse, signals, messages, replies, events, state } = result;
         const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
         // 답이 필요한 질문은 상태 표에 늘 나온다. 여기서는 새로 온 알림만 보탠다.
         const told = messages.filter((m) => !m.question).flatMap(renderLeadMessage).map((l) => `\n${l}`).join("")
           + replies.map((r) => `\n${renderUserReply(r)}`).join("");
         const slot = waitingForSlot.length ? `\nready, waiting for a free subagent: ${waitingForSlot.join(", ")}. if you have one: ${mshCommand("next")}` : "";
-        out(`${reasonText(reason)}${slot}${sig ? `\n${sig}` : ""}${told}\n${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signals, messages, ...(replies.length ? { replies } : {}), ...statusJson(state) });
+        // 답이 올 때까지 멈춰 있을 뿐이라, 리드가 그 에이전트를 멈췄다고 보고 끝내거나 다시 맡기지 않게 한다.
+        const tools = askingToUse.map(({ tool, node }) => `\n${node ? `node ${node}` : "a subagent"} waits for the user's OK in the app before it uses ${tool}. it goes on once they answer: do not stop it or redo its work`).join("");
+        out(`${reasonText(reason)}${slot}${tools}${sig ? `\n${sig}` : ""}${told}\n${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, ...(askingToUse.length ? { askingToUse } : {}), signals, messages, ...(replies.length ? { replies } : {}), ...statusJson(state) });
         return 0;
       }
       await sleep(200);

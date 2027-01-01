@@ -28,9 +28,11 @@ export interface UpperLayer {
   hostOnly(user: { root: string; graph: string | undefined }): string | undefined;
   /** 그래프의 에이전트들이 다른 일과 함께 쓰는 폴더. 내용이 바뀌어도 끝난 노드를 다시 돌리지 않는다(캐시 키에 넣지 않는다). */
   shared(user: { root: string; graph: string | undefined }): SharedFolder | undefined;
+  /** 연결된 도구를 써도 되는지 사용자에게 물어 두고 답을 기다리는 에이전트들. node: msh가 띄운 에이전트면 그 노드. */
+  askingToUse(user: { root: string; graph: string | undefined }): { tool: string; node?: string }[];
 }
 
-const none: UpperLayer = { placeOf: () => undefined, graphsAt: () => [], skillDir: () => undefined, hostOnly: () => undefined, shared: () => undefined };
+const none: UpperLayer = { placeOf: () => undefined, graphsAt: () => [], skillDir: () => undefined, hostOnly: () => undefined, shared: () => undefined, askingToUse: () => [] };
 
 export let upper = none;
 
