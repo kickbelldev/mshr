@@ -17,7 +17,7 @@ use crate::{
         schedules::wire::{AllSchedules, Booked, Timing},
         settings::wire::AllSettings,
         skills::wire::{Gathering, Reading, Shelf, Shelved},
-        talk::wire::{Agent, Join, Request, Started},
+        talk::wire::{Agent, Join, Request, Started, Weighed},
         task::wire::TaskNow,
     },
     lib::{
@@ -94,6 +94,7 @@ pub enum Output {
     Replied(Replied),
     Proposal(Proposal),
     Started(Started),
+    Weighed(Weighed),
     Changes(Option<Changes>),
     Saved(Option<SharedString>),
     Moved(Moved),

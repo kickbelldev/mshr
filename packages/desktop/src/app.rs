@@ -155,6 +155,7 @@ impl Desk {
                     Output::Replied(replied) => this.replied(replied, cx),
                     Output::Proposal(proposal) => this.proposed(proposal, window, cx),
                     Output::Started(started) => this.started(started, window, cx),
+                    Output::Weighed(weighed) => this.weighed(weighed, cx),
                     Output::Changes(changes) => this.changed(changes, cx),
                     Output::Task(task) => this.worked(task, cx),
                     Output::Doing(doing) => this.doing_now(doing, cx),
@@ -296,7 +297,7 @@ impl Desk {
 
     /// Esc: 위에 뜬 것부터 하나씩 닫는다.
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.leave_maker(window, cx) {
+        if self.leave_maker(window, cx) || self.keep_results(cx) {
             return;
         }
         if self.dismiss_board() || self.results.fold() || self.dismiss_handover(window, cx) {
@@ -424,6 +425,7 @@ impl Render for Desk {
             .children(self.toss_sheet(&theme, cx))
             .children(self.toss_skill(&works, &theme, cx))
             .children(self.unbook_sheet(&works, &theme, cx))
+            .children(self.rerun_sheet(&theme, cx))
             .children(self.handover_over(&theme, cx))
     }
 }
