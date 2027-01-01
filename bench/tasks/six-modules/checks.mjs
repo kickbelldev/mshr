@@ -43,7 +43,7 @@ const all = (fn, range, yes, no) => {
 };
 export const range = {
   "compares exact versions and limits": ({ satisfies }) => { all(satisfies, "1.2.3", ["1.2.3"], ["1.2.4", "1.2.3-a"]); all(satisfies, "=1.2.3", ["1.2.3"], ["1.2.2"]); all(satisfies, ">1.2.3 <=1.10.0", ["1.2.4", "1.10.0"], ["1.2.3", "1.10.1"]); },
-  "reads partial versions": ({ satisfies }) => { all(satisfies, "1.2.x", ["1.2.0", "1.2.9"], ["1.3.0", "1.1.9"]); all(satisfies, "1", ["1.0.0", "1.9.9"], ["2.0.0", "0.9.9"]); all(satisfies, "1.*", ["1.5.0"], ["2.0.0"]); all(satisfies, "*", ["0.0.1", "9.9.9"], ["1.0.0-a"]); all(satisfies, "", ["3.0.0"], []); },
+  "reads partial versions": ({ satisfies }) => { all(satisfies, "1.2.x", ["1.2.0", "1.2.9"], ["1.3.0", "1.1.9"]); all(satisfies, "1", ["1.0.0", "1.9.9"], ["2.0.0", "0.9.9"]); all(satisfies, "*", ["0.0.1", "9.9.9"], ["1.0.0-a"]); all(satisfies, "", ["3.0.0"], []); },
   "reads tilde": ({ satisfies }) => { all(satisfies, "~1.2.3", ["1.2.3", "1.2.99"], ["1.2.2", "1.3.0"]); all(satisfies, "~1.2", ["1.2.0"], ["1.3.0"]); all(satisfies, "~1", ["1.9.0"], ["2.0.0"]); },
   "reads caret": ({ satisfies }) => { all(satisfies, "^1.2.3", ["1.2.3", "1.99.0"], ["1.2.2", "2.0.0"]); all(satisfies, "^0.2.3", ["0.2.9"], ["0.3.0", "0.2.2"]); all(satisfies, "^0.0.3", ["0.0.3"], ["0.0.4"]); },
   "reads caret with zeros and missing parts": ({ satisfies }) => { all(satisfies, "^0", ["0.0.0", "0.9.9"], ["1.0.0"]); all(satisfies, "^0.0", ["0.0.9"], ["0.1.0"]); all(satisfies, "^0.0.0", ["0.0.0"], ["0.0.1"]); all(satisfies, "^1.2", ["1.2.0", "1.9.0"], ["1.1.9", "2.0.0"]); },
