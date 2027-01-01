@@ -30182,8 +30182,6 @@ function dispatch3(task, ctx) {
     action: "spawn_agent",
     agent: picked ?? (own ? name : "worker"),
     task_name: taskName(task),
-    // 적지 않으면 리드의 대화를 통째로 물려받는다. 할 일은 msh가 다 주므로 읽는 값만 늘고, 리뷰어는 리드의 생각을 본 채 시작한다.
-    fork_turns: "none",
     title: subagentTitle(task),
     ...c.model ? { model: c.model } : {},
     ...!own && c.effort ? { reasoning_effort: c.effort } : {},
@@ -30192,8 +30190,8 @@ function dispatch3(task, ctx) {
 }
 var guide3 = clientGuide("codex", `Codex: hand agent nodes to subagents so they show up as threads (app sidebar, /subagents in the CLI).`, `For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
    as its task, word for word. If the spawn tool takes a task_name, use dispatch.task_name exactly: it is how
-   the user's screen finds what the subagent is doing. If it takes fork_turns, pass dispatch.fork_turns ("none"): the step
-   gets everything it needs from msh, and your history would only slow it down. When dispatch.model or dispatch.reasoning_effort is present, set that model and
+   the user's screen finds what the subagent is doing. If it takes fork_turns, leave it out, so that the
+   subagent starts with what you have already read. Only for a review pass "none", so that it looks without your reasoning. When dispatch.model or dispatch.reasoning_effort is present, set that model and
    reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.`, `model: fast → ${AGENTS2.fast} (low reasoning effort), deep → ${AGENTS2.deep} (high), default → ${AGENTS2.default}.
 Use --subagent <type> for all nodes or --subagent fast=quick,deep=expert,default=regular per tier. Missing tiers use the default entry, then the installed type or worker.
 Install these agent types into the project: msh connect codex (until then, dispatch falls back to the built-in worker).
@@ -30211,7 +30209,7 @@ var connector3 = {
   }),
   pluginSetup: pluginSetup3,
   guide: guide3,
-  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, name dispatch.task_name, fork_turns none, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel.` : "Spawn one subagent (type dispatch.agent, name dispatch.task_name, fork_turns none, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present)."
+  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, name dispatch.task_name, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel.` : "Spawn one subagent (type dispatch.agent, name dispatch.task_name, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present)."
 };
 var dist_default3 = connector3;
 

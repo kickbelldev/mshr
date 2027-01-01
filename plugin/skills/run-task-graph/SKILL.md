@@ -23,6 +23,7 @@ Start with the user's request and completion criteria. For each step, name the e
 
 - If nothing can show that this part alone is right, keep it with the part it only passes together with (code and its test), or write the check first.
 - Parts that do not use each other's results run side by side. If one uses the other's result, connect them with `needs`; they are still worth splitting when each has its own check.
+- When there are more parts than workers, write the longest ones first. msh hands ready steps out in that order, and a long one that starts last holds up everything.
 - Parts that change the same file do not run side by side. Connect them, or make them one node.
 - A step that only reads something for the one step after it belongs in that step. Do not make nodes for "look into it", "fix it" and "look at it again" when one worker can do them in one go.
 - Many small alike items are not one node each. If one worker can read them all with a few commands, such as thirty one-page files, keep them in one node. Otherwise make as many nodes as can run at once, each with an even share, and one node that puts the shares together.
@@ -116,7 +117,7 @@ While workers run, do not do their steps a second time or write extra tests of t
 
 For one named worker assignment, use `msh next review --client codex --json`. Read `task.dispatch` to start its worker. If `review` is unavailable, the command returns `task: null`. Omit the ID to take the next eligible node.
 
-Start a separate worker for each returned task in the same turn. In Codex pass `dispatch.message`, `dispatch.task_name` and `dispatch.fork_turns` verbatim (the message is short: the worker prints its whole task with the command in it) and use the agent, model, and reasoning effort fields supported by the spawn tool. Other supported clients are `claude-code`, `antigravity`, and `t3code`. Follow [the client dispatch instructions](references/clients.md) for the exact payload and wake-up behavior.
+Start a separate worker for each returned task in the same turn. In Codex pass `dispatch.message` and `dispatch.task_name` verbatim, and `fork_turns: "none"` only for a review (the message is short: the worker prints its whole task with the command in it) and use the agent, model, and reasoning effort fields supported by the spawn tool. Other supported clients are `claude-code`, `antigravity`, and `t3code`. Follow [the client dispatch instructions](references/clients.md) for the exact payload and wake-up behavior.
 
 Each worker gets its instruction, the results it needs, and its exact `msh done` and `msh fail` commands from msh. It records its summary or reason using the supplied project, graph, and claim. For structured results, write the requested file and include `--result-file` as instructed. Downstream nodes consume the recorded result. If the worker returns without recording it, check `msh status` and complete the still-claimed assignment with its original command and result. If no slots are free, run `msh wait`: it leaves out the ready nodes you did not claim until one of your workers ends. While slots are free, claim again before waiting.
 

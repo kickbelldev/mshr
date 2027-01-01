@@ -21,7 +21,6 @@ describe("codex connector", () => {
       action: "spawn_agent",
       agent: "worker",
       task_name: "impl_ced2_1a76",
-      fork_turns: "none",
       title: "msh impl: Implement",
       reasoning_effort: "high",
       message: task.brief,
