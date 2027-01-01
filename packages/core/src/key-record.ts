@@ -14,6 +14,8 @@ export interface KeyRecord {
   material: KeyMaterial;
   decision: KeyDecision;
   reasons: string[];
+  /** 지난번에 끝낸 뒤 고쳐진 산출물. 다시 돌 때 이 내용을 지키라고 에이전트에게 알린다. */
+  edited?: string[];
   at: string;
 }
 

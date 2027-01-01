@@ -7,7 +7,7 @@ import type { ChildProcess } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { hashOutputs, sha256, sha256File, workFingerprint } from "./hash.js";
+import { hashInputs, outputsHash, sha256, sha256File, workFingerprint } from "./hash.js";
 import { detectTouched } from "./boundary.js";
 import { planOps } from "./planner.js";
 import { resultProblem, resultSpec } from "./result-spec.js";
@@ -261,14 +261,16 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
             summary += retire(store, id, w);
           }
           // 선언한 산출물: 없으면 실패, 있으면 그 내용이 출력 해시에 들어간다 (로그가 같아도 산출물이 바뀌면 아래 노드가 안다).
-          let files: string | undefined;
+          let outputs: string | undefined;
+          let made: [string, string][] | undefined;
           if (ok && node.outputs) {
-            const h = hashOutputs(store.root, node.outputs);
+            made = hashInputs(store.root, node.outputs);
+            const h = outputsHash(made);
             if (h === null) {
               ok = false;
               summary = `declared outputs were not produced: no file matches ${node.outputs.join(", ")}\n${summary}`;
             } else {
-              files = h;
+              outputs = h;
               outputHash = sha256(`${outputHash}\noutputs ${h}`);
             }
           }
@@ -286,7 +288,7 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
               // 출력 해시에는 넣지 않는다: 하위 노드가 읽는 출력은 그대로다.
               summary = limitSummary(`inputs changed while it ran (${listFiles(moved)}), so this result is not cached; the next run checks again\n${summary}`);
             } else if (reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
-              store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
+              store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...(outputs ? { outputs } : {}), ...(outputs && exec.agent ? { files: made } : {}) }, logPath);
             }
             store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
           } else {

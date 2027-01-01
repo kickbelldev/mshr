@@ -3,7 +3,7 @@
 //  - plugin/lib/THIRD-PARTY-NOTICES.txt: msh.mjs에 묶인 패키지들의 라이선스 고지
 //  - <폴더>/skills/: 저장소의 skills/ 사본
 //  - <폴더>/agents/: 클라이언트 커넥터가 싣는 서브에이전트 정의 (ClientConnector.plugin). 폴더 전체가 생성물이다
-//  - 다른 클라이언트용 플러그인 폴더(plugin-antigravity/): plugin/의 MIRRORED(msh, 고지, 아이콘) 사본
+//  - 다른 클라이언트용 플러그인 폴더(plugin-antigravity/): plugin/의 MIRRORED(msh, 고지, Node.js 안내, 아이콘) 사본
 //  - docs/graph.schema.json: 편집기가 mshr.yaml을 쓰는 동안 읽는 JSON Schema (core/graph-schema.ts). 플러그인에는 들어가지 않는다
 //  - 플러그인 매니페스트(MANIFESTS)의 version과 공통 메타데이터(PLUGIN_META)를 맞춘다
 // CLI나 스킬을 바꾼 뒤 플러그인에 반영하려면: pnpm build && pnpm bundle

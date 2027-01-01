@@ -41,7 +41,7 @@ export { summarize, summarizeFile } from "./engine.js";
 export { agentSummary } from "./agent-output.js";
 export { headlineOf, reasonIn, tellsFailure } from "./headline.js";
 export { looksLikeError, readTailForAgent, saysSomething, visibleLine } from "./summarize.js";
-export { buildPrompt, HOST, PRESET_RUNNERS, resolveNodeRunner, resolveRunner, runnerName, type ResolvedRunner } from "./runners.js";
+export { buildPrompt, editedNote, HOST, PRESET_RUNNERS, resolveNodeRunner, resolveRunner, runnerName, type ResolvedRunner } from "./runners.js";
 export type { OrgLimits, RunnerSpec, TeamSpec } from "./types.js";
 export { claimNext as claimAgentNode, describeTask, checkAssignment, UnfitResult, viewTask, type ClaimOptions } from "./agent.js";
 export { canTake, ownerLabel, routeOf, type Route } from "./runners.js";
