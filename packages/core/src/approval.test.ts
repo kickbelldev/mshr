@@ -359,8 +359,7 @@ describe("approval nodes", () => {
 
     it("checks everything again when a question was asked before the files were recorded", async () => {
       await waiting(checked);
-      const path = join(store.runDir("ok"), "key.json");
-      rmSync(path);
+      for (const file of ["key.json", "approved.json"]) rmSync(join(store.runDir("ok"), file));
       write("code", "bad");
       expect(answer()).toMatchObject({ changed: [], rechecks: ["lint", "test"] });
       await run();

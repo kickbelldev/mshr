@@ -153,6 +153,8 @@
   "Recent messages": "Letzte Nachrichten",
   "Results it builds on": "Ergebnisse, auf denen es aufbaut",
   "Suggested answers": "Vorgeschlagene Antworten",
+  "Changed since you were last asked: {files}": "Seit der letzten Frage geändert: {files}",
+  "Not checked as they are now: {files}": "Im jetzigen Stand nicht geprüft: {files}",
   "Choose one": "Wähle eine Option",
   "Recommended": "Empfohlen",
   "Answer, or ask something back": "Antworte oder frag zurück",

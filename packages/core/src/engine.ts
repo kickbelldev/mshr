@@ -3,16 +3,18 @@ import { writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 import { askOrReuse } from "./approval.js";
+import { lapsedApprovals } from "./approval-files.js";
 import { budgetUse, overBudget } from "./budget.js";
 import { cacheLookup, reviewKeyMatches } from "./cache-reuse.js";
 import { talkCommands } from "./commands.js";
 import type { Event, TimedEvent } from "./events.js";
 import { dataEnv, execCommand, resultFile, type ExecSpec } from "./exec.js";
 import { APPROVAL_KEPT, editsToTell, keptEdits, missReasons } from "./explain.js";
-import { isDynamicEach, nodeKind } from "./graph.js";
+import { descendants, isDynamicEach, nodeKind } from "./graph.js";
 import { handEdits, withEdits } from "./hand-edits.js";
 import { readKeyRecord, writeKeyRecord } from "./key-record.js";
 import { readNotes } from "./notes.js";
+import { filesToReview } from "./outdated.js";
 import { patchGraph, StaleGraph } from "./patch.js";
 import { currentPlan } from "./plan.js";
 import { budgetRecorded, heldForList, nextReshape, skipReason } from "./reshape.js";
@@ -119,8 +121,16 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         continue;
       }
       if (nodeKind(node) === "approval") {
-        const { event, key, material, reused } = askOrReuse(store.root, state, id);
+        const step = askOrReuse(store, state, id);
+        if (step.kind === "wait") continue;
+        if (step.kind === "recheck") {
+          recordIfCurrent(store, state.rev, id, step.event);
+          progressed = true;
+          break;
+        }
+        const { event, key, material, reused, keep } = step;
         if (recordIfCurrent(store, state.rev, id, event)) {
+          keep();
           writeKeyRecord(store, id, { key, material, decision: reused ? "cached" : "asked", reasons: reused ? [APPROVAL_KEPT] : [] });
         }
         progressed = true;
@@ -130,6 +140,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       const { key, material, forced, cacheable, approved, hit, edits, reuseIssue } = cacheLookup(store, state, id, runner);
       // 시작을 기록하면 지난번에 끝낸 뒤의 수정인지 더는 알 수 없으므로 여기서 본다.
       const edited = hit ? [] : editsToTell(store, id, node);
+      const reviewed = node.reviewOf === undefined ? undefined : filesToReview(store.root, state, id);
       const decide = (decision: "ran" | "cached" | "handed-over") => {
         const reasons =
           decision === "cached"
@@ -138,7 +149,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
                 ...(edits ? [keptEdits(id, node, edits.files)] : []),
               ]
             : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
-        writeKeyRecord(store, id, { key, material, decision, reasons, ...(edited.length ? { edited } : {}) });
+        writeKeyRecord(store, id, { key, material, decision, reasons, ...(edited.length ? { edited } : {}), ...(reviewed ? { reviewed } : {}) });
       };
       if (hit) {
         const outcome = store.withLock<"cached" | "stale" | "evicted">(() => {
@@ -185,6 +196,13 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         continue;
       }
       if (running.size >= concurrency) continue;
+      // 승인한 뒤 바뀐 파일로는 시작하지 않는다: 그 승인부터 다시 평가해 새로 묻는다.
+      const lapsed = lapsedApprovals(store, state, id);
+      if (lapsed.length > 0) {
+        recordIfCurrent(store, state.rev, id, { type: "reset", ids: [...descendants(graph, lapsed)] });
+        progressed = true;
+        break;
+      }
       let job: Promise<void>;
       if (runner) {
         const used = perRunner.get(runner.name) ?? 0;

@@ -601,6 +601,13 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
     if (loose.length > 0) out.push({ node: id, message: `the \`result\` schema has fields but no \`required\` (${loose.join(", ")}), so a result without them is accepted. Add \`required\` with the fields later nodes rely on` });
   }
   for (const [id, node] of Object.entries(nodes)) if (node.web && webRefused()) out.push({ node: id, message: "`web: true` has no effect: the user did not allow looking things up on the web for this work" });
+  // 승인을 묻기 전에는 본 뒤에 파일이 바뀐 검사를 다시 한다. 무엇을 읽는지 적지 않은 검사는 낡았는지 알 수 없다.
+  const held = (id: string) => [...ancestors(graph, id)].some((dep) => nodes[dep]?.approve !== undefined);
+  for (const [id, node] of Object.entries(nodes)) {
+    if (node.approve === undefined) continue;
+    const blind = [...ancestors(graph, id)].filter((dep) => nodes[dep]?.run !== undefined && nodes[dep].inputs === undefined && !held(dep));
+    if (blind.length > 0) out.push({ node: id, message: `${fewOf(blind)} ${blind.length > 1 ? "have" : "has"} no inputs, so if files change after ${blind.length > 1 ? "they pass" : "it passes"}, msh cannot tell and asks for this approval anyway. List the files ${blind.length > 1 ? "they read" : "it reads"} in inputs` });
+  }
   // 캐시하는 명령이 읽는 바깥 변수가 envInputs에 없으면, 값이 바뀌어도 지난 성공을 다시 쓴다.
   for (const [id, node] of Object.entries(nodes)) {
     if (node.run === undefined || node.inputs === undefined) continue;

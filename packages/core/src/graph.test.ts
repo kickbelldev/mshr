@@ -114,7 +114,7 @@ describe("planWarnings", () => {
     expect(warn(graph)).toEqual([expect.stringMatching(/^-: if build, test fail, .*on build, fixes: fix/)]);
     // 되돌리는 검사 뒤의 명령, 승인 뒤의 명령, 실패해도 되는 명령, 보고만 하는 노드 뒤의 명령은 묻지 않는다
     expect(warn({ fix, test: { run: "npm test", needs: ["fix"], fixes: "fix" }, merge: { run: "merge", needs: ["test"] } })).toEqual([]);
-    expect(warn({ fix, test: { run: "npm test", needs: ["fix"], fixes: ["fix"] }, ok: { approve: "ok?", needs: ["test"] }, ship: { run: "ship", needs: ["ok"] } })).toEqual([]);
+    expect(warn({ fix, test: { run: "npm test", needs: ["fix"], fixes: ["fix"], inputs: ["src/**"] }, ok: { approve: "ok?", needs: ["test"] }, ship: { run: "ship", needs: ["ok"] } })).toEqual([]);
     expect(warn({ fix, test: { run: "npm test", needs: ["fix"], fixes: "fix" }, bench: { run: "bench", needs: ["fix"], optional: true } })).toEqual([]);
     expect(warn({ look: { agent: "Summarize the failures" }, post: { run: "post", needs: ["look"] } })).toEqual([]);
   });

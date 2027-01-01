@@ -7,7 +7,7 @@ import { headlineOf } from "@mshr/core/headline";
 import { blockingPaths } from "@mshr/core/phase";
 import { involves } from "../../../../ui/app/crew.js";
 import {
-  agentName, agentOf, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, resultOf, runName, runnerLabel, secs, skillsLabel,
+  agentName, agentOf, askNews, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, resultOf, runName, runnerLabel, secs, skillsLabel,
   selectionIn, shortStatus, showTaskId, statusLabel, took, triesOf, type Controls, type Selection, type Task, withQuestions, withTaskLabels, workerName,
 } from "../../../../ui/app/format.js";
 import { highlight, layoutFor, pickDirection, toneTo } from "../../../../ui/app/graph.js";
@@ -380,7 +380,7 @@ function asksOf(data: MapData, byId: Map<string, Task>, row: (n: Task) => Row): 
     };
   });
   const waiting = data.nodes.filter((n) => n.ask && phaseIn(n) === "user").map((n): Ask => ({
-    key: n.ask!, kind: "approval", id: n.id, who: { name: n.title ?? say("Approval"), id: n.id, mark: markOf(n, undefined) }, question: blocksOf(n.text), context: [],
+    key: n.ask!, kind: "approval", id: n.id, who: { name: n.title ?? say("Approval"), id: n.id, mark: markOf(n, undefined) }, question: blocksOf(n.text), context: askNews(n).flatMap((line) => blocksOf(line)),
     options: (n.options ?? []).map(({ value, text }) => ({ text: oneLine(text), pick: value, recommended: value === n.recommend })), basis: basis(n),
   }));
   return [...asked, ...waiting];
