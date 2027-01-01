@@ -25,7 +25,11 @@ export function inputPaths(root: string, patterns: string[]): string[] {
 
 /** outputs glob에 걸리는 파일 전체의 해시. 걸리는 파일이 없으면 null. */
 export function hashOutputs(root: string, patterns: string[]): string | null {
-  const files = hashInputs(root, patterns);
+  return outputsHash(hashInputs(root, patterns));
+}
+
+/** 산출물 목록([경로, 내용 해시])의 해시. 비었으면 null. */
+export function outputsHash(files: [string, string][]): string | null {
   return files.length === 0 ? null : sha256(JSON.stringify(files));
 }
 

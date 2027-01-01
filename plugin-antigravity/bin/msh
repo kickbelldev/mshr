@@ -1,5 +1,13 @@
 #!/bin/sh
 # 플러그인용 msh. 플러그인을 설치하면 이 bin/이 PATH에 올라간다.
 # lib/msh.mjs는 packages/cli를 한 파일로 묶은 것이다 (pnpm bundle). Node.js 24+만 있으면 된다.
+if ! command -v node >/dev/null 2>&1; then
+  # 플러그인만 설치하면 Node.js가 없을 수 있다. 표준 출력은 MCP가 쓰므로 표준 오류로만 알린다.
+  printf '%s\n' \
+    "msh: Node.js was not found. msh needs Node.js 24 or later." \
+    "  Install it from https://nodejs.org/en/download and then restart this app or terminal." \
+    "  If it is already installed (for example with nvm), its folder is missing from the PATH of this app or terminal." >&2
+  exit 127
+fi
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-exec node "$DIR/lib/msh.mjs" "$@"
+exec node -r "$DIR/lib/old-node.cjs" "$DIR/lib/msh.mjs" "$@"

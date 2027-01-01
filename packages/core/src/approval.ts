@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Refusal } from "./assign.js";
+import { cacheLookup } from "./cache-reuse.js";
 import { mshCommand } from "./commands.js";
 import type { Event, ReplyVia } from "./events.js";
 import { ancestors, descendants, nodeKind } from "./graph.js";
 import { inputPaths, keyMaterial, sha256, sha256File, type KeyMaterial } from "./hash.js";
 import { changedInputs, readKeyRecord } from "./key-record.js";
 import { patchGraph } from "./patch.js";
+import { resolveNodeRunner } from "./runners.js";
 import { depOutputs, deriveState, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import { limitSummary } from "./summary-limit.js";
@@ -100,6 +102,22 @@ function outdatedChecks(state: GraphState, asked: KeyMaterial | undefined, now: 
   return (now.upstreamFiles ?? []).filter(([dep, files]) => state.graph!.nodes[dep]!.run !== undefined && before.get(dep) !== files).map(([dep]) => dep);
 }
 
+/**
+ * 물은 뒤 고친 산출물을 결과로 받아들일 agent 노드(hand-edits.ts)와, 거기서 승인까지의 명령. 승인하기 전에 함께 반영한다.
+ * 그러지 않으면 승인한 뒤의 msh run이 고친 것을 그제야 반영하면서, 사용자가 이미 보고 승인한 내용을 한 번 더 묻는다.
+ * 사이에 다른 agent 노드가 있으면 끝난 작업을 다시 맡기게 되므로 넣지 않는다.
+ */
+function editedWork(store: Store, state: GraphState, id: string): string[] {
+  const graph = state.graph!;
+  const before = ancestors(graph, id);
+  return [...before].flatMap((dep) => {
+    const node = graph.nodes[dep]!;
+    if (node.agent === undefined || !node.outputs || !cacheLookup(store, state, dep, resolveNodeRunner(graph, node)).edits) return [];
+    const between = [...descendants(graph, [dep])].filter((d) => before.has(d));
+    return between.some((d) => d !== dep && graph.nodes[d]!.agent !== undefined) ? [] : between;
+  });
+}
+
 export interface ApprovalAnswer {
   /** 물은 뒤 근거가 바뀌어 승인을 기록하지 않았다. 바뀐 것을 다시 확인한 뒤 새로 묻는다. */
   reasked: boolean;
@@ -134,7 +152,7 @@ export function answerApproval(store: Store, id: string, opts: { ask: string; ap
         // 위쪽 파일을 적지 않던 버전(0.1.4까지)의 기록과는 견줄 수 없다.
         const asked = record?.key === key && !record.material.upstreamFiles === !now.material.upstreamFiles ? record.material : undefined;
         const rechecks = outdatedChecks(state, asked, now.material);
-        store.append({ type: "reset", ids: [...descendants(state.graph!, [...rechecks, id])] });
+        store.append({ type: "reset", ids: [...new Set([...editedWork(store, state, id), ...descendants(state.graph!, [...rechecks, id])])] });
         return { reasked: true, changed: asked ? changedInputs(asked, now.material) : [], rechecks, sentBack: [] };
       }
     }

@@ -51,6 +51,50 @@ describe("plugin folder", () => {
     expect(r.status).toBe(0);
   });
 
+  it("says what to install when Node.js is missing, and only on stderr", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mshr-no-node-"));
+    try {
+      const msh = (args: string[], PATH: string) => spawnSync(fileURLToPath(new URL("plugin/bin/msh", root)), args, { env: { PATH }, encoding: "utf8" });
+      for (const args of [["--version"], ["mcp"]]) {
+        const missing = msh(args, dir);
+        expect(missing.status).toBe(127);
+        expect(missing.stdout).toBe(""); // MCP 클라이언트가 읽는 자리
+        expect(missing.stderr).toContain("msh needs Node.js 24 or later");
+        expect(missing.stderr).toContain("https://nodejs.org/en/download");
+      }
+      const found = msh(["--version"], `${dirname(process.execPath)}:/usr/bin:/bin`);
+      expect(found).toMatchObject({ status: 0, stdout: `${version}\n`, stderr: "" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("names the Node.js to install when msh crashes on an older one, and stays out of the way otherwise", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mshr-old-node-"));
+    try {
+      const file = (name: string, text: string) => (writeFileSync(join(dir, name), text), join(dir, name));
+      const broken = file("broken.mjs", 'import { notInThisNode } from "node:os";');
+      const pipe = file("pipe.mjs", 'throw Object.assign(new Error("write EPIPE"), { syscall: "write" });');
+      const fine = file("fine.mjs", 'console.log("ok");');
+      const run = (node: string, script: string) => {
+        const pretend = file("pretend.cjs", `Object.defineProperty(process.versions, "node", { value: "${node}" });`);
+        return spawnSync(process.execPath, ["-r", pretend, "-r", fileURLToPath(new URL("plugin/lib/old-node.cjs", root)), script], { encoding: "utf8" });
+      };
+      const old = run("16.20.2", broken);
+      expect(old).toMatchObject({ status: 1, stdout: "" });
+      expect(old.stderr).toContain("msh needs Node.js 24 or later");
+      expect(old.stderr).toContain("https://nodejs.org/en/download");
+      expect(old.stderr).toContain("notInThisNode");
+      expect(run("22.11.0", fine)).toMatchObject({ status: 0, stdout: "ok\n", stderr: "" });
+      for (const other of [run("22.11.0", pipe), run("24.0.0", broken)]) {
+        expect(other.status).toBe(1);
+        expect(other.stderr).not.toContain("msh needs Node.js");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("ships the licenses of everything bundled into msh, the map screen included", () => {
     const notices = read("plugin/lib/THIRD-PARTY-NOTICES.txt");
     const names = [...notices.matchAll(/^=+\n(.+?)(?: [\d.]+)? \((.+)\)$/gm)].map((m) => `${m[1]} ${m[2]}`);

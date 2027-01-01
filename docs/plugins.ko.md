@@ -6,7 +6,7 @@ mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인�
 
 | 들어 있는 것 | 하는 일 | 쓰는 앱 |
 | --- | --- | --- |
-| `bin/msh`, `lib/msh.mjs` | packages/cli를 한 파일로 묶은 msh (Node.js 24+만 필요). Claude Code는 `bin/`을 PATH에 올려 바로 쓰고, Claude·Codex/ChatGPT 모두 `bin/msh mcp`로 MCP 서버를 띄운다 | 전부 |
+| `bin/msh`, `lib/msh.mjs`, `lib/old-node.cjs` | packages/cli를 한 파일로 묶은 msh (Node.js 24+만 필요. Node.js가 없거나 오래된 Node.js에서 msh가 죽으면 `bin/msh`가 무엇을 설치할지 알린다). Claude Code는 `bin/`을 PATH에 올려 바로 쓰고, Claude·Codex/ChatGPT 모두 `bin/msh mcp`로 MCP 서버를 띄운다 | 전부 |
 | `lib/THIRD-PARTY-NOTICES.txt` | `lib/msh.mjs`에 묶인 오픈소스 패키지와 로고의 라이선스 고지. 실제로 묶인 것에서 만든다 | 전부 |
 | `skills/` | 그래프 실행·위임 지침(run-task-graph)과 기존 그래프 점검 지침(inspect-task-graph) | 전부 |
 | `agents/mshr-step.md` | `@mshr/claude-code`의 `plugin.agents()`에서 생성되는 서브에이전트 정의 (`--subagent mshr:mshr-step`) | Claude Code |
@@ -24,7 +24,7 @@ Claude Code와 Antigravity는 둘 다 플러그인의 `agents/*.md`를 서브에
 | `mcp_config.json` | `node ${PLUGIN_ROOT}/lib/msh.mjs mcp` (Antigravity는 `command: "node"`면 내장 Node로 띄운다) |
 | `agents/mshr-step{,-fast,-deep}.md` | `@mshr/antigravity`의 `plugin.agents()` (`msh connect antigravity`와 같은 내용). 리드가 `--subagent`에 목록의 이름을 지정하면 그 정의와 모델을 그대로 쓴다 |
 | `skills/` | 저장소의 두 그래프 스킬과 부록 |
-| `lib/msh.mjs`, `bin/msh`, `assets/icon.png` | `plugin/`의 사본 (`scripts/plugin-agents.mjs`의 `MIRRORED`) |
+| `lib/msh.mjs`, `bin/msh`, `lib/old-node.cjs`, `assets/icon.png` | `plugin/`의 사본 (`scripts/plugin-agents.mjs`의 `MIRRORED`) |
 
 설치: `agy plugin install ./plugin-antigravity` (`agy plugin validate ./plugin-antigravity --strict`로 먼저 검사). 앱에서는 Customizations > Marketplace. `agy` 1.6.5는 README처럼 GitHub 하위 폴더 주소에서도 바로 설치한다. 저장소 전체 주소를 주면 Claude용 `plugin/`까지 설치하니 쓰지 않는다.
 
