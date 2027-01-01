@@ -51,7 +51,7 @@ Before running a node, msh computes a key from its definition, the content of it
 - A `run` node's output is its exit code and log, or only the exit code with `fingerprint: exit`. An agent node's output is the summary it was finished with, plus the state of the project's files as Git sees them.
 - If an input file changes while a `run` node is running, the result is recorded but not cached.
 - With `outputs`, the content of the produced files counts as output too. If those files were deleted or edited, the node runs again. The cache doesn't store or restore the files themselves.
-- Approvals are never cached. If a node before the approval runs again, msh asks the user again, even if the output is the same.
+- Approvals are never cached. If a node before the approval runs again, msh asks the user again, even if the output is the same. If a file listed in `inputs` or `outputs` of the approval or a node before it changes while the question is open, the approval isn't recorded: msh runs the commands that list that file again, then asks again.
 
 `msh why <id>` shows why a node ran or used its cached result.
 

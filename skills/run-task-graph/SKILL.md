@@ -115,7 +115,7 @@ An `approve` node holds everything after it until the user answers. Put one in f
   merge: { run: gh pr merge 12 --squash, needs: [merge-ok] }
 ```
 
-When `msh wait` lists `waiting for the user`, ask the user that question with what they need to decide, such as the upstream summaries. Record their answer with the printed `msh approve` or `msh reject` command, using their words. Never answer for them. Keep running `msh wait` for other work while they decide. If only approvals are left, `msh wait` returns at once, so end your turn with the question instead of polling.
+When `msh wait` lists `waiting for the user`, ask the user that question with what they need to decide, such as the upstream summaries. Record their answer with the printed `msh approve` or `msh reject` command, using their words. Never answer for them. If `msh approve` says files changed after the question was asked, the approval was not recorded: run `msh wait`, tell the user what changed, and ask again. Do not reuse their earlier answer. Keep running `msh wait` for other work while they decide. If only approvals are left, `msh wait` returns at once, so end your turn with the question instead of polling.
 
 If anything before the node runs again, the approval no longer counts and msh asks again, even when the summaries are the same. An answer to an old question is refused.
 

@@ -164,10 +164,131 @@ describe("approval nodes", () => {
     await run();
     const { ask } = asked();
     writeFileSync(join(root, "plan.md"), "v2");
-    expect(answer()).toEqual({ reasked: true, sentBack: [] });
+    expect(answer()).toEqual({ reasked: true, changed: ["plan.md (modified)"], rechecks: [], sentBack: [] });
     await run();
     expect(asked().ask).not.toBe(ask);
     expect(answer().reasked).toBe(false);
+  });
+
+  describe("when files the work before it depends on change while the user is deciding", () => {
+    const write = (file: string, text: string) => writeFileSync(join(root, file), text);
+    const ran = (id: string) => store.events().filter((e) => e.type === "start" && e.id === id).length;
+    const check = (file: string): NodeSpec => ({ run: `grep -q good ${file}`, inputs: [file] });
+    /** 작업을 마치고 검사가 통과해 사용자에게 물은 상태. */
+    const waiting = async (nodes: Record<string, NodeSpec>) => {
+      write("code", "good");
+      write("other", "good");
+      plan(nodes);
+      await run();
+      finish("work");
+      await run();
+      expect(statuses().ok).toBe("ready");
+      return asked().ask;
+    };
+    const checked = {
+      work: { agent: "change the code" },
+      test: { ...check("code"), needs: ["work"] },
+      lint: { ...check("other"), needs: ["work"] },
+      ok: { approve: "Ship it?", needs: ["test", "lint"] },
+      ship: { run: "echo shipped", needs: ["ok"], inputs: [] },
+    } satisfies Record<string, NodeSpec>;
+
+    it("does not record the approval, and runs only the checks that read the changed file", async () => {
+      await waiting(checked);
+      write("code", "bad");
+      expect(answer()).toEqual({ reasked: true, changed: ["code (modified)"], rechecks: ["test"], sentBack: [] });
+      await run();
+      expect(statuses()).toEqual({ work: "succeeded", test: "failed", lint: "succeeded", ok: "blocked", ship: "blocked" });
+      expect([ran("test"), ran("lint"), ran("ship")]).toEqual([2, 1, 0]);
+    });
+
+    it("asks a new question once the checks pass on the changed file, and takes that answer", async () => {
+      const ask = await waiting(checked);
+      write("code", "good, and better");
+      expect(answer().reasked).toBe(true);
+      await run();
+      expect(asked().ask).not.toBe(ask);
+      expect(answer().reasked).toBe(false);
+      await run();
+      expect(statuses().ship).toBe("succeeded");
+    });
+
+    it("sees added and removed files, and declared outputs", async () => {
+      await waiting({ ...checked, test: { run: "cp code built; echo ok", inputs: ["code", "extra*"], outputs: ["built"], needs: ["work"] } });
+      write("extra1", "");
+      expect(answer().changed).toEqual(["extra1 (added)"]);
+      await run();
+      rmSync(join(root, "extra1"));
+      write("built", "by hand");
+      expect(answer()).toMatchObject({ changed: ["built (modified)", "extra1 (removed)"], rechecks: ["test"] });
+      await run();
+      expect(answer().reasked).toBe(false);
+    });
+
+    it("names a file only an agent declared, without handing the finished work out again", async () => {
+      await waiting({ ...checked, work: { agent: "change the code", inputs: ["request"] } });
+      write("request", "v2");
+      expect(answer()).toMatchObject({ reasked: true, changed: ["request (added)"], rechecks: [] });
+      await run();
+      expect(statuses()).toMatchObject({ work: "succeeded", test: "succeeded", ok: "ready" });
+      expect(answer().reasked).toBe(false);
+    });
+
+    it("takes the answer when the work itself changed what an earlier step read, or the file is back as it was", async () => {
+      write("code", "good");
+      write("other", "good");
+      plan({ before: check("code"), ...checked, work: { agent: "change the code", needs: ["before"] } });
+      await run();
+      write("code", "good, by the agent");
+      finish("work");
+      await run();
+      write("code", "bad");
+      write("code", "good, by the agent");
+      expect(answer().reasked).toBe(false);
+    });
+
+    it("keeps a rejection and its reason", async () => {
+      await waiting({ ...checked, ok: { ...checked.ok, fixes: "work" } });
+      write("code", "bad");
+      expect(answer(false, "rename it first")).toMatchObject({ reasked: false, sentBack: ["work"] });
+      await run();
+      expect(claimNext(store, { only: "work" })!.note).toContain("rename it first");
+    });
+
+    it("leaves other work in progress alone", async () => {
+      await waiting({ ...checked, side: { agent: "side work" }, notes: { agent: "write notes", needs: ["test"] } });
+      const side = claimNext(store, { only: "side" })!.claim!;
+      const notes = claimNext(store, { only: "notes" })!.claim!;
+      write("code", "good too");
+      answer();
+      expect(statuses()).toMatchObject({ side: "claimed", notes: "claimed", test: "pending" });
+      await run();
+      for (const [id, claim] of [["side", side], ["notes", notes]] as const) completeAgent(store, id, { claim, summary: "done" });
+      expect(statuses()).toMatchObject({ side: "succeeded", notes: "succeeded", ok: "ready" });
+    });
+
+    it("does not set a stopped graph going again", async () => {
+      await waiting(checked);
+      store.append({ type: "stop" });
+      write("code", "bad");
+      expect(answer().reasked).toBe(true);
+      await run();
+      expect(state().stopped).toBe(true);
+      expect(ran("test")).toBe(1);
+      store.append({ type: "reset" });
+      await run();
+      expect(statuses().test).toBe("failed");
+    });
+
+    it("checks everything again when a question was asked before the files were recorded", async () => {
+      await waiting(checked);
+      const path = join(store.runDir("ok"), "key.json");
+      rmSync(path);
+      write("code", "bad");
+      expect(answer()).toMatchObject({ changed: [], rechecks: ["lint", "test"] });
+      await run();
+      expect(statuses()).toMatchObject({ test: "failed", lint: "cached" });
+    });
   });
 
   it("blocks later nodes on a rejection, or sends the reason back with fixes", async () => {
