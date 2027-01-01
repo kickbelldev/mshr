@@ -94,6 +94,8 @@ export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] 
     else if (b.get(dep) !== h) out.push(h === "" ? `${dep} has not finished` : `${dep}'s output changed`);
   }
   for (const dep of b.keys()) if (!a.has(dep)) out.push(`no longer waits for ${dep}`);
+  const answered = new Map(before.approvals);
+  for (const [ok, answer] of after.approvals ?? []) if (answered.get(ok) !== answer) out.push(`${ok} was approved again`);
   const bi = new Map(before.inputs);
   const ai = new Map(after.inputs);
   const files: string[] = [];

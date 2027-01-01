@@ -61,6 +61,8 @@ export interface KeyMaterial {
   /** envInputs에 적은 변수와 값의 해시 (없는 변수는 null). */
   envInputs?: [string, string | null][];
   deps: [string, string][];
+  /** inputs 없는 run 노드가 다른 run 노드를 거쳐 따르는 승인과 그 답 (approval-scope.ts). 바로 기다리는 승인은 deps에 있다. */
+  approvals?: [string, string][];
   inputs: [string, string][];
   outputs?: string[];
   result?: string;

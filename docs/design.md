@@ -80,7 +80,7 @@ nodes:
 | `agent` | 에이전트에게 줄 지시문. 있으면 agent 노드. `run`과 동시에 쓸 수 없다. |
 | `approve` | 사용자에게 물을 말. 있으면 승인 노드. 사용자가 답할 때까지 아래 노드가 기다린다. 2절 사용자 승인 참고. |
 | `needs` | 의존 노드 id 목록. 모두 성공해야 준비 상태가 된다. |
-| `inputs` | 캐시 키에 들어갈 파일 glob 목록. run 노드는 이것을 선언해야(빈 목록 포함) 캐시된다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으므로 항상 실행한다. |
+| `inputs` | 캐시 키에 들어갈 파일 glob 목록. run 노드는 이것을 선언해야(빈 목록 포함) 캐시된다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으므로 항상 실행한다. 승인받은 일은 예외다(아래 "사용자 승인"). |
 | `cwd`, `env` | 일반 run은 부모의 MSHR_ROOT·MSHR_GRAPH·MSHR_DIR을 제거한 뒤 명시한 env, 실행별 MSHR_NODE·MSHR_RESULT·MSHR_UPSTREAM 순으로 적용한다. 헤드리스 에이전트는 그래프 환경을 유지한다. 이 변경 전의 run 캐시는 runEnv로 구별한다. |
 | `timeout` | run 노드 제한 시간(초). |
 | `fingerprint` | 출력 해시 방식. `log`(기본): 종료 코드 + 전체 출력. `exit`: 종료 코드만. 실행 시간이 찍히는 테스트처럼 출력이 매번 달라지는 명령용. 출력을 읽는 하위 agent 노드 앞에서는 쓰지 않는다(`msh plan`이 경고한다). |
@@ -138,7 +138,8 @@ when이 거짓이거나 모든 상위가 skipped면: skipped (아래에는 성�
 `approve` 노드의 물음과 답은 `core/src/approval.ts`가 맡는다. 준비되면 워커가 물음 id(`ask`)를 붙여 `ready`를 기록하고, 리드가 사용자에게 물은 뒤 `msh approve`나 `msh reject`로 답을 기록한다. 배정하지 않으므로 `msh next`로 받을 수 없고, 답은 열려 있는 물음의 id로만 받는다.
 
 - 승인은 노드 캐시를 쓰지 않는다. `state.ts`가 유효한 물음과 답(`asks`)을 이벤트에서 계산한다. 위쪽 노드가 하나라도 다시 실행되면 출력이 같아도 버리고 새로 묻는다. 직접 `rerun`하거나 계획을 바꿔도 버린다.
-- `msh run`을 다시 불러도 위쪽이 모두 캐시로 넘어가고 근거(위쪽 노드의 키, 이 노드의 `inputs`)가 같으면 물음과 답을 유지한다. 이때 `inputs`를 선언하지 않은 아래 run 노드는 평소처럼 다시 돈다.
+- `msh run`을 다시 불러도 위쪽이 모두 캐시로 넘어가고 근거(위쪽 노드의 키, 이 노드의 `inputs`)가 같으면 물음과 답을 유지한다.
+- 승인 한 번은 명령을 한 번 성공시키는 것까지만 허락한다. `inputs`를 선언하지 않은 run 노드도 승인 노드를 바로 기다리거나 run 노드만 거쳐 이어지면(승인 → 배포 → 태그), 그 승인이 유지되는 동안은 `msh run`을 다시 부르거나 다른 노드를 더해도 지난 성공을 쓴다. 실패했거나 멈췄으면 같은 승인으로 다시 시도하고, 직접 `rerun`하거나 명령이나 위쪽 출력이 바뀌면 다시 돈다. 승인과의 사이에 agent 노드가 있으면 에이전트가 고친 파일을 보는 검사일 수 있어 평소처럼 늘 돈다. 조건(`when`)이 맞지 않아 묻지 않고 건너뛴 승인은 세지 않는다. 어떤 승인을 따르는지는 `core/approval-scope.ts`의 `approvalsFor`만 정한다. 바로 기다리는 승인의 답은 상위 출력으로, run 노드를 거친 승인의 답은 `approvals`로 캐시 키에 들어가서, 중간 명령의 출력이 같아도 다시 승인하면 다시 돈다.
 - 답의 출력 해시에는 물음 id가 들어간다. 같은 말로 다시 승인해도 아래 노드는 새로 돈다.
 - 거절은 실패다. `fixes`가 있으면 이유를 노트로 붙여 그 노드를 다시 돌리며, 사람이 매번 판단하므로 횟수 제한이 없다. 거절을 무시하게 되는 `optional`은 받지 않는다.
 - `msh wait`는 새 물음에 한 번 `approval`로 깨우고, 달리 진행할 일이 없으면 다시 `approval`을 돌려준다. 기다리는 물음과 답하는 명령은 상태 표에 늘 나온다.
@@ -257,6 +258,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 워커 소유권 | `worker.pid` (`host`, `pid`, `started`, `id`) | `core/lifecycle.ts` (`requestWorker`, `acquireWorker`, `beginRun`), `core/worker-file.ts` (`claimWorker`, `withWorkerStatus`, `unlockWorker`), `core/worker-owner.ts` (`newWorkerOwner`, `localWorker`) | `acquireWorker` | `workerStatus`, `workerPid` | | `releaseWorker`, `unlockWorker` | CLI (`run`, `plan`, `unlock`), `wait.ts`, 워커 |
 | 대기와 신호 | 그래프 이름, `wait.cursor` | `core/wait.ts` (`pollWait`, `waitReason`), `core/cursor.ts`, `core/members.ts` (`orgSignals`) | `pollWait` | `readCursor`, `waitReason` | `writeCursor`, `signals.json` | | CLI (`msh wait`) |
 | 사용자 승인 | 물음 id (`ask`) | `core/approval.ts` (`askOrReuse`, `answerApproval`, `pendingApprovals`), 유효 여부는 `core/state.ts` (`asks`) | `askOrReuse` | `pendingApprovals` | `answerApproval` | 위쪽 재실행, rerun, 새 계획 | `engine.ts`, `explain.ts`, `wait.ts`, CLI |
+| 승인이 미치는 명령 | 승인 노드 id + 답의 출력 해시 | `core/approval-scope.ts` | | `approvalsFor` | | 다시 승인 | `cache-reuse.ts` |
 | 화면에서 한 사용자의 답 | 질문 번호 또는 물음 id | `core/user-reply.ts` (`replyAsUser`, `userReplies`) | `replyAsUser` | `userReplies` | | 새 계획 | `wait.ts`, `cli/map-reply.ts` (`msh mcp`, `msh map --serve`) |
 | 에이전트끼리의 말 | 말 번호 (`m1`) | `core/talk.ts`, 상태는 `core/message-log.ts` (`MessageLog`) | `sendMessage` | `GraphState.messages`, `readInbox`, `leadMessages`, `briefing` | `answerMessage`, `handBack`, `readInbox`(읽음) | 답, 물어본 배정의 끝, rerun, 새 계획 | `agent.ts`, `client.ts`, `wait.ts`, `resume.ts`, CLI |
 | 이어서 일하는 서브에이전트 | 첫 배정의 token | `core/next-step.ts`, 상태는 `core/worker-log.ts` (`WorkerLog`) | 리드의 claim (`claimForClient`) | `GraphState.workers`, `readyForLead` | `takeNextStep` | 이어지지 않은 배정의 끝, `leave`, 새 계획 | `client.ts`, `wait.ts`, CLI `msh done --next` |
@@ -521,10 +523,10 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
 - run 노드의 출력 해시는 종료 코드 + stdout/stderr 기준(`fingerprint: exit`면 종료 코드만). 기본 로그 방식에서 report를 지정하면 선택한 요약도 반영한다. 결과(`result`)가 있으면 그것도 넣는다.
 - run 노드가 도는 동안 `inputs`에 걸리는 파일이 바뀌면(바꿨다가 되돌린 것도 포함) 성공은 기록하되 캐시하지 않고, 요약에 바뀐 파일을 적는다. 시작할 때의 내용으로 만든 키에 다른 내용의 결과가 붙지 않게 하기 위해서다. 노드가 스스로 쓰는 `outputs`는 뺀다. 판정은 `core/input-watch.ts`가 한다. agent 노드는 자기 입력을 직접 고칠 수 있어 이 검사를 하지 않는다.
 - 명령이 받는 환경은 `core/run-env.ts`가 정하고 실행과 캐시 키가 함께 쓴다. `envInputs`에 적은 변수는 값의 해시가 키에 들어간다. 워커가 이미 돌고 있으면 새 `msh run`을 부른 셸이 아니라 워커가 시작할 때 받은 환경을 쓴다. `msh plan`은 캐시하는 명령이 `$이름`으로 읽는데 `envInputs`에도 `env`에도 없는 변수를 알려 준다. 스크립트가 안에서 읽는 변수는 찾지 못한다.
-- run 노드는 `inputs`를 선언했을 때만 캐시한다. `rerun`은 그 노드의 캐시를 무시한다.
+- run 노드는 `inputs`를 선언했을 때와 승인받은 일일 때(위 "사용자 승인")만 캐시한다. `rerun`은 그 노드의 캐시를 무시한다.
 - agent 노드는 `msh done`에 넘긴 요약/출력이 출력 해시가 된다. `outputs`를 선언하지 않았으면 Git으로 본 작업 파일의 상태(`hash.ts` `workFingerprint`)도 넣는다. 다시 실행한 결과의 요약이 같아도 파일이 달라졌으면 바로 아래 리뷰가 다시 돈다. 노드의 `cwd`가 프로젝트 밖이면 그 작업 트리도 본다. Git 상태를 읽을 수 없으면 매번 다르다고 본다. agent 노드는 `inputs` 없이도 캐시되므로, 지시문이 근거로 삼는 파일(명세, 브리프)은 `inputs`에 적어야 그 파일이 바뀔 때 다시 돈다. `msh plan`이 "per SPEC.md"처럼 읽으라는 파일이 `inputs`에 없으면 알려 준다.
 - `outputs`(산출물 파일 glob)를 선언하면: 성공했는데 걸리는 파일이 없으면 실패로 보고, 파일 내용 해시를 출력 해시에 넣어 로그가 같아도 산출물이 바뀌면 아래 노드가 다시 돌고, 캐시 적중이어도 지금 파일이 그때와 다르거나 지워졌으면 다시 실행한다. 캐시는 산출물 자체를 저장하거나 되살리지 않는다(빌드 시스템의 원격 캐시와 다른 점).
-- 캐시를 쓸지 정할 때 그 이유(첫 실행, 바뀐 입력 파일, 바뀐 상위 출력, rerun, inputs 없음, 산출물 바뀜)를 `runs/<node>/key.json`에 적어 두고 `msh why`가 보여 준다.
+- 캐시를 쓸지 정할 때 그 이유(첫 실행, 바뀐 입력 파일, 바뀐 상위 출력, rerun, inputs 없음, 다시 승인함, 산출물 바뀜)를 `runs/<node>/key.json`에 적어 두고 `msh why`가 보여 준다.
 
 ## 5b. 비용 상한
 

@@ -17088,7 +17088,7 @@ var nodeFields = {
   approve: { ...said, description: "What to ask the user. Later nodes wait until the user approves." },
   title: { ...text, description: "A short name shown in the map in place of the id." },
   needs: { ...texts, description: "Nodes that must finish first. List only real dependencies." },
-  inputs: { ...texts, description: "Globs of the files that affect the result. A run node is cached only if it has `inputs`; use `[]` if it depends only on its `needs`." },
+  inputs: { ...texts, description: "Globs of the files that affect the result. A run node is cached only if it has `inputs` or follows an approval; use `[]` if it depends only on its `needs`." },
   outputs: { ...texts, minItems: 1, description: "Globs of the files this node produces, for example `dist/**`. The node fails if none of them appear." },
   cwd: { ...text, description: "Folder to run in, relative to the project root." },
   env: { type: "object", additionalProperties: { type: ["string", "number", "boolean"] }, description: "Extra environment variables." },
@@ -20142,6 +20142,37 @@ function leadMessages(state, since = Infinity, graph) {
 import { rmSync as rmSync7 } from "node:fs";
 import { join as join14, resolve as resolve6 } from "node:path";
 
+// packages/core/dist/approval-scope.js
+function approvalsFor(state, id) {
+  const nodes = state.graph.nodes;
+  const seen2 = /* @__PURE__ */ new Set();
+  const direct = [];
+  const through = [];
+  const walk2 = (at2, found) => {
+    for (const dep of nodes[at2]?.needs ?? []) {
+      const node2 = nodes[dep];
+      if (!node2 || seen2.has(dep))
+        continue;
+      const kind = nodeKind(node2);
+      if (kind === "agent")
+        continue;
+      seen2.add(dep);
+      if (kind === "run")
+        continue;
+      const ns = state.nodes.get(dep);
+      if (ns && isOk(ns.status) && ns.outputHash)
+        found.push([dep, ns.outputHash]);
+    }
+  };
+  if (nodeKind(nodes[id]) !== "run")
+    return { direct, through };
+  walk2(id, direct);
+  for (const dep of seen2)
+    if (nodeKind(nodes[dep]) === "run")
+      walk2(dep, through);
+  return { direct, through: through.sort(([a4], [b]) => a4 < b ? -1 : 1) };
+}
+
 // packages/core/dist/patch.js
 import { randomUUID as randomUUID3 } from "node:crypto";
 var PatchError = class extends Error {
@@ -20823,15 +20854,17 @@ function currentKey(store, state, id, runner) {
   const node2 = graph.nodes[id];
   const isolated = isolatedReviewPossible(graph, node2, runner);
   const scope2 = node2.reviewOf === void 0 ? void 0 : { isolated, outputs: graph.nodes[node2.reviewOf]?.outputs };
-  const material = keyMaterial(store.root, node2, depOutputs(state, id), runner, id, scope2, store.graph);
-  return { isolated, material, key: keyOf(material) };
+  const base = keyMaterial(store.root, node2, depOutputs(state, id), runner, id, scope2, store.graph);
+  const given = node2.inputs === void 0 ? approvalsFor(state, id) : { direct: [], through: [] };
+  const material = given.through.length > 0 ? { ...base, approvals: given.through } : base;
+  return { isolated, material, key: keyOf(material), approved: given.direct.length + given.through.length > 0 };
 }
 function cacheLookup(store, state, id, runner) {
   const graph = state.graph;
   const node2 = graph.nodes[id];
-  const { isolated, material, key } = currentKey(store, state, id, runner);
+  const { isolated, material, key, approved } = currentKey(store, state, id, runner);
   const forced = state.nodes.get(id)?.force === true;
-  const cacheable = material.reviewTarget !== null && (node2.agent !== void 0 || node2.inputs !== void 0);
+  const cacheable = material.reviewTarget !== null && (node2.agent !== void 0 || node2.inputs !== void 0 || approved);
   let hit = cacheable && !forced ? store.cacheGet(key) : null;
   let reuseIssue;
   if (isolated)
@@ -20842,7 +20875,7 @@ function cacheLookup(store, state, id, runner) {
     reuseIssue = cacheReuseIssue(store.root, graph, id, hit);
   if (reuseIssue)
     hit = null;
-  return { key, material, forced, cacheable, hit, reuseIssue };
+  return { key, material, forced, cacheable, approved, hit, reuseIssue };
 }
 function reviewKeyMatches(store, state, id, key, isolated = false) {
   const graph = state.graph;
@@ -21215,6 +21248,10 @@ function diffMaterial(before, after) {
   for (const dep of b.keys())
     if (!a4.has(dep))
       out.push(`no longer waits for ${dep}`);
+  const answered = new Map(before.approvals);
+  for (const [ok, answer] of after.approvals ?? [])
+    if (answered.get(ok) !== answer)
+      out.push(`${ok} was approved again`);
   const bi = new Map(before.inputs);
   const ai = new Map(after.inputs);
   const files = [];
@@ -23749,9 +23786,9 @@ ${summary}`;
         continue;
       }
       const runner = resolveNodeRunner(graph, node2);
-      const { key, material, forced, cacheable, hit, reuseIssue } = cacheLookup(store, state, id, runner);
+      const { key, material, forced, cacheable, approved, hit, reuseIssue } = cacheLookup(store, state, id, runner);
       const decide2 = (decision) => {
-        const reasons = decision === "cached" ? [node2.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run"] : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
+        const reasons = decision === "cached" ? [approved ? "it already succeeded under the current approval" : node2.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run"] : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
         writeKeyRecord(store, id, { key, material, decision, reasons });
       };
       if (hit) {

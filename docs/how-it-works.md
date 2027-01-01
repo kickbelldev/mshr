@@ -47,7 +47,7 @@ A failed check can send work back. With `fixes`, a failing check reruns the upst
 
 Before running a node, msh computes a key from its definition, the content of its `inputs` files, and the output of the nodes it needs. If there is a successful result with the same key, msh reuses it.
 
-- A `run` node is cached only if it declares `inputs`. Without them, msh can't tell what changed, so the node always runs.
+- A `run` node is cached only if it declares `inputs`. Without them, msh can't tell what changed, so the node always runs. A command that follows an approval is the exception: it succeeds once per approval and isn't repeated until the user approves again. This covers commands right after the `approve` node and commands linked to it only through other commands.
 - A `run` node's output is its exit code and log, or only the exit code with `fingerprint: exit`. An agent node's output is the summary it was finished with, plus the state of the project's files as Git sees them.
 - If an input file changes while a `run` node is running, the result is recorded but not cached.
 - With `outputs`, the content of the produced files counts as output too. If those files were deleted or edited, the node runs again. The cache doesn't store or restore the files themselves.
