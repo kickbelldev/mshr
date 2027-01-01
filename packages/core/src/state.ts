@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { ancestors } from "./graph.js";
 import { sha256 } from "./hash.js";
 import { awaitsAnswer, MessageLog, type Message } from "./message-log.js";
-import { activeToken, isDepSatisfied, isRequiredFailure, type NodeState } from "./node-state.js";
+import { activeToken, isDepSatisfied, isOk, isRequiredFailure, type NodeState } from "./node-state.js";
 import { currentPlan } from "./plan.js";
 import type { AskNews, FinishStatus, TimedEvent } from "./events.js";
 import type { GraphSpec, NodeStatus } from "./types.js";
@@ -49,6 +49,11 @@ export interface GraphState {
   messages: readonly Message[];
   /** 지금까지 쓴 말의 번호 (계획을 바꿔도 이어진다). */
   messageCount: number;
+  /**
+   * 아직 끝나지 않은 실행이 이미 낸 결과와 쓰기로 한 결과의 캐시 키. 오래됐어도(maxAge) 다시 내지 않는다.
+   * 모두 끝난 그래프에서 msh plan이나 msh run을 부르면 새 실행이므로 비운다. 노드를 더하거나 rerun하는 것은 그 실행을 잇는 것이다.
+   */
+  inUse: ReadonlySet<string>;
   /** 배정(헤드리스면 실행) token → claim(start) 이벤트 위치. */
   claimedAt: ReadonlyMap<string, number>;
 }
@@ -113,6 +118,8 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (!set) known.set(id, (set = ancestors(g, id)));
     return set;
   };
+  const inUse = new Set<string>();
+  const finished = () => graph !== null && nodes.size > 0 && [...nodes].every(([id, ns]) => isOk(ns.status) || (ns.status === "failed" && !isRequiredFailure(graph, nodes, id)));
   const tally = new Map<string, { attempts: number; cost: number }>();
   const fresh = (g: GraphSpec) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" as NodeStatus }]));
   /** 다시 평가할 노드. 실행 중이면 끝날 때까지 두고 stale 표시만 한다. */
@@ -161,6 +168,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
 
   // 상태가 같아도 새 시도를 시작한 경우 그 노드를 관찰자에게 알린다.
   const apply = (e: TimedEvent, index: number): string | undefined => {
+    if ((e.type === "plan" || (e.type === "reset" && !e.ids)) && finished()) inUse.clear();
     if (e.type === "plan") {
       graph = e.graph;
       rev++;
@@ -339,6 +347,8 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
           if (e.status === "cached" || e.status === "skipped" ? ns.status !== "pending" : ns.status !== "running") break;
         }
         if (e.key && ns.key && e.key !== ns.key) break;
+        const made = e.key ?? ns.key;
+        if (made && (e.status === "succeeded" || e.status === "cached")) inUse.add(made);
         if (e.status !== "cached" && e.status !== "skipped") {
           countAttempt(e.id, e.costUsd);
           // 다시 실행됐다: 출력이 같아도 아래쪽 승인은 새로 받는다.
@@ -442,7 +452,8 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (ns) Object.assign(ns, { attempts: t.attempts, ...(t.cost > 0 ? { totalCostUsd: Math.round(t.cost * 10000) / 10000 } : {}) });
   }
   if (graph) markBlocked(graph, nodes);
-  return { graph, nodes, asks, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, workers: workerLog.workers, messages: log.messages, messageCount: log.count, claimedAt: log.claimedAt, planId: currentPlan(events)?.id };
+  if (finished()) inUse.clear();
+  return { graph, nodes, asks, inUse, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, workers: workerLog.workers, messages: log.messages, messageCount: log.count, claimedAt: log.claimedAt, planId: currentPlan(events)?.id };
 }
 
 function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {

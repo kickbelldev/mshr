@@ -37,7 +37,8 @@ Plan
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" | --approve "question" [--needs a,b] [--inputs glob]... [--outputs glob]...
-               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--web] [--skills a,b]
+               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--web] [--max-age 30m|12h|7d]
+               [--skills a,b]
                [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--env-inputs NAME]... [--fingerprint exit] [--replace]

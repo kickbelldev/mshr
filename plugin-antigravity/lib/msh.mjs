@@ -16680,6 +16680,20 @@ var require_picomatch2 = __commonJS({
   }
 });
 
+// packages/core/dist/max-age.js
+var MAX_AGE = /^[1-9][0-9]*[mhd]$/;
+var UNIT_MS = { m: 6e4, h: 36e5, d: 864e5 };
+function spoken(ms) {
+  const [unit, size2] = ms >= 2 * UNIT_MS.d ? ["days", UNIT_MS.d] : ms >= 2 * UNIT_MS.h ? ["hours", UNIT_MS.h] : ["minutes", UNIT_MS.m];
+  return `${Math.floor(ms / size2)} ${unit}`;
+}
+function overAge(node2, made, now = Date.now()) {
+  if (node2.maxAge === void 0 || made === void 0)
+    return void 0;
+  const age = now - Date.parse(made);
+  return age > Number.parseInt(node2.maxAge, 10) * UNIT_MS[node2.maxAge.at(-1)] ? `its result is ${spoken(age)} old (maxAge: ${node2.maxAge})` : void 0;
+}
+
 // packages/core/dist/model.js
 var MODEL_TIERS = ["fast", "default", "deep"];
 var CLIENT_TIERS = {
@@ -17153,6 +17167,7 @@ var nodeFields = {
   runner: { ...runnerName2, description: "Who handles an agent node: `claude`, `codex` or a name from `runners` starts a headless agent, `host` hands it to the host agent." },
   model: { ...suggest(MODEL_TIERS), description: "Model for an agent node: `fast`, `default`, `deep` or a model name." },
   web: { ...flag, description: "Let this agent node look things up on the web when `claude` or `codex` runs it. Your own runner gets `$MSHR_WEB`." },
+  maxAge: { type: "string", pattern: MAX_AGE.source, description: "How long the result of this agent node stays good, for example `12h` or `7d`. Once a run has finished, the next run looks again if the result is older." },
   skills: { type: "array", items: { type: "string", pattern: SKILL_REF.source }, uniqueItems: true, description: "Skills to give this agent node, by the names `msh skills` lists." },
   team: { ...said, description: "The team responsible for this node, from `teams`." },
   role: { ...text, description: "The role this agent node needs, such as `frontend`." },
@@ -17160,7 +17175,7 @@ var nodeFields = {
 };
 var isNodeField = (key) => Object.hasOwn(nodeFields, key) || ENGINE_FIELDS.includes(key);
 var APPROVAL_FIELDS = /* @__PURE__ */ new Set(["approve", "options", "recommend", "title", "needs", "inputs", "when", "fixes", "each", "vars"]);
-var NOT_FOR_RUN = ["agent", "approve", "options", "recommend", "runner", "team", "role", "review", "model", "web", "skills"];
+var NOT_FOR_RUN = ["agent", "approve", "options", "recommend", "runner", "team", "role", "review", "model", "web", "maxAge", "skills"];
 var forbid = (fields) => ({ properties: Object.fromEntries(fields.map((field) => [field, false])) });
 var node = {
   type: "object",
@@ -17750,6 +17765,10 @@ function validateGraph(graph) {
       errors.push({ node: id, message: "`web` must be true or false" });
     else if (node2.web !== void 0 && node2.agent === void 0)
       errors.push({ node: id, message: "`web` only applies to agent nodes" });
+    if (node2.maxAge !== void 0 && (typeof node2.maxAge !== "string" || !MAX_AGE.test(node2.maxAge)))
+      errors.push({ node: id, message: "`maxAge` must be a number of minutes, hours or days, like 30m, 12h or 7d" });
+    else if (node2.maxAge !== void 0 && node2.agent === void 0)
+      errors.push({ node: id, message: "`maxAge` only applies to agent nodes" });
     if (node2.skills !== void 0) {
       if (!Array.isArray(node2.skills) || !node2.skills.every((s) => typeof s === "string" && SKILL_REF.test(s)))
         errors.push({ node: id, message: "`skills` must be a list of skill names (see msh skills list)" });
@@ -18208,6 +18227,9 @@ function planWarnings(graph) {
   for (const [id, node2] of Object.entries(nodes))
     if (node2.web && webRefused())
       out.push({ node: id, message: "`web: true` has no effect: the user did not allow looking things up on the web for this work" });
+  const lasting = agents.filter(([, n]) => n.web && n.maxAge === void 0).map(([id]) => id);
+  if (lasting.length > 0 && !webRefused())
+    out.push({ node: lasting[0], message: `later runs reuse what ${fewOf(lasting)} found on the web, however old it is. If the answer changes over time, say how long it stays good, e.g. maxAge: 1d` });
   const held2 = (id) => [...ancestors(graph, id)].some((dep) => nodes[dep]?.approve !== void 0);
   for (const [id, node2] of Object.entries(nodes)) {
     if (node2.approve === void 0)
@@ -19541,6 +19563,8 @@ function deriveState(events, observe, observeFrom = 0) {
       known.set(id, set2 = ancestors(g2, id));
     return set2;
   };
+  const inUse = /* @__PURE__ */ new Set();
+  const finished = () => graph !== null && nodes.size > 0 && [...nodes].every(([id, ns]) => isOk(ns.status) || ns.status === "failed" && !isRequiredFailure(graph, nodes, id));
   const tally = /* @__PURE__ */ new Map();
   const fresh = (g2) => new Map(Object.keys(g2.nodes).map((id) => [id, { status: "pending" }]));
   const requeue = (prev, force, note) => {
@@ -19577,6 +19601,8 @@ function deriveState(events, observe, observeFrom = 0) {
     }
   };
   const apply = (e, index) => {
+    if ((e.type === "plan" || e.type === "reset" && !e.ids) && finished())
+      inUse.clear();
     if (e.type === "plan") {
       graph = e.graph;
       rev++;
@@ -19776,6 +19802,9 @@ function deriveState(events, observe, observeFrom = 0) {
         }
         if (e.key && ns.key && e.key !== ns.key)
           break;
+        const made = e.key ?? ns.key;
+        if (made && (e.status === "succeeded" || e.status === "cached"))
+          inUse.add(made);
         if (e.status !== "cached" && e.status !== "skipped") {
           countAttempt(e.id, e.costUsd);
           for (const id of asks.keys())
@@ -19883,7 +19912,9 @@ function deriveState(events, observe, observeFrom = 0) {
   }
   if (graph)
     markBlocked(graph, nodes);
-  return { graph, nodes, asks, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, workers: workerLog.workers, messages: log2.messages, messageCount: log2.count, claimedAt: log2.claimedAt, planId: currentPlan(events)?.id };
+  if (finished())
+    inUse.clear();
+  return { graph, nodes, asks, inUse, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, workers: workerLog.workers, messages: log2.messages, messageCount: log2.count, claimedAt: log2.claimedAt, planId: currentPlan(events)?.id };
 }
 function markBlocked(graph, nodes) {
   const memo = /* @__PURE__ */ new Map();
@@ -21363,12 +21394,15 @@ function cacheLookup(store, state, id, runner) {
     reuseIssue = "the reviewer may receive an isolated worktree with a different Git baseline";
   else if (material.reviewTarget === null)
     reuseIssue = "the Git review target could not be fingerprinted";
+  const aged = hit ? overAge(node2, hit.made) : void 0;
+  if (aged && !state.inUse.has(key))
+    reuseIssue ??= aged;
   const edits = hit && !reuseIssue ? handEdits(store, id, node2, key, hit) : void 0;
   if (hit && !reuseIssue)
     reuseIssue = cacheReuseIssue(store.root, graph, id, hit, edits);
   if (reuseIssue || !hit)
     return { key, material, forced, cacheable, approved, hit: null, reuseIssue };
-  return { key, material, forced, cacheable, approved, hit: withEdits(hit, edits), ...edits ? { edits } : {}, reuseIssue };
+  return { key, material, forced, cacheable, approved, hit: withEdits(hit, edits), ...edits ? { edits } : {}, ...aged ? { aged } : {}, reuseIssue };
 }
 function approvedKey(store, state, id) {
   const { direct, through } = approvalsFor(state, id);
@@ -24080,7 +24114,8 @@ var Store = class _Store {
   cacheGet(key) {
     const path3 = join19(this.dir, "cache", `${key}.json`);
     try {
-      return JSON.parse(readFileSync14(path3, "utf8"));
+      const entry = JSON.parse(readFileSync14(path3, "utf8"));
+      return { ...entry, made: entry.made ?? statSync7(path3).mtime.toISOString() };
     } catch (err) {
       if (err instanceof SyntaxError || err?.code === "ENOENT")
         return null;
@@ -24091,7 +24126,7 @@ var Store = class _Store {
     const base = join19(this.dir, "cache", key);
     if (logFrom && existsSync8(logFrom))
       copyFileSync2(logFrom, `${base}.log`);
-    replaceFile(`${base}.json`, JSON.stringify(entry) + "\n");
+    replaceFile(`${base}.json`, JSON.stringify({ ...entry, made: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
   }
   /** 캐시에 저장된 로그를 노드의 runs/ 디렉터리로 되살린다. */
   restoreLog(key, id) {
@@ -24352,12 +24387,13 @@ ${summary}`;
         continue;
       }
       const runner = resolveNodeRunner(graph, node2);
-      const { key, material, forced, cacheable, approved, hit, edits, reuseIssue } = cacheLookup(store, state, id, runner);
+      const { key, material, forced, cacheable, approved, hit, edits, reuseIssue, aged } = cacheLookup(store, state, id, runner);
       const edited = hit ? [] : editsToTell(store, id, node2);
       const reviewed = node2.reviewOf === void 0 ? void 0 : filesToReview(store.root, state, id);
       const decide2 = (decision) => {
         const reasons = decision === "cached" ? [
           approved ? "it already succeeded under the current approval" : node2.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run",
+          ...aged ? [`${aged}, but the run that uses it has not finished yet`] : [],
           ...edits ? [keptEdits(id, node2, edits.files)] : []
         ] : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
         writeKeyRecord(store, id, { key, material, decision, reasons, ...edited.length ? { edited } : {}, ...reviewed ? { reviewed } : {} });
@@ -24373,7 +24409,7 @@ ${summary}`;
           const liveHit = stored && withEdits(stored, edits && handEdits(store, id, node2, key, stored));
           if (!liveHit || node2.outputs && liveHit.outputs !== hit.outputs)
             return "evicted";
-          const { outputs: _outputs, files: _files, ...entry } = liveHit;
+          const { outputs: _outputs, files: _files, made: _made, ...entry } = liveHit;
           store.restoreLog(key, id);
           store.append({ type: "finish", id, status: "cached", key, ...entry, rev: state.rev });
           return "cached";
@@ -27156,6 +27192,7 @@ var CLI_OPTIONS = {
   subagent: { type: "string" },
   model: { type: "string" },
   web: { type: "boolean" },
+  "max-age": { type: "string" },
   skills: { type: "string", multiple: true },
   keep: { type: "string" },
   to: { type: "string" },
@@ -32366,6 +32403,8 @@ function editOps(command, rest, values) {
       node2.model = values.model;
     if (values.web !== void 0)
       node2.web = values.web;
+    if (values["max-age"] !== void 0)
+      node2.maxAge = values["max-age"];
     if (values.skills !== void 0)
       node2.skills = values.skills.flatMap((v) => list(v));
     if (values.team !== void 0)
@@ -32504,7 +32543,8 @@ Plan
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" | --approve "question" [--needs a,b] [--inputs glob]... [--outputs glob]...
-               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--web] [--skills a,b]
+               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--web] [--max-age 30m|12h|7d]
+               [--skills a,b]
                [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--env-inputs NAME]... [--fingerprint exit] [--replace]

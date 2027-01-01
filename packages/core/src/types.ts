@@ -95,6 +95,8 @@ export interface NodeSpec {
   model?: string;
   /** msh가 띄우는 이 agent 노드가 웹에서 찾아보게 한다 (runners.ts의 webEnv). false면 앱에서 웹을 허락한 일에서도 이 노드만 막는다. */
   web?: boolean;
+  /** 이 agent 노드의 결과를 다시 쓰는 기간: 30m, 12h, 7d (max-age.ts). 없으면 지시문과 입력이 그대로인 한 계속 쓴다. */
+  maxAge?: string;
   /** 이 agent 노드에게 줄 스킬의 이름. 이 컴퓨터에 있는 것을 이름으로 찾는다 (upper.ts). 플러그인의 스킬은 <플러그인>:<스킬>. 내용이 바뀌면 노드를 다시 돌린다. */
   skills?: string[];
   /** 지시문, 명령, inputs, needs 안의 {이름}을 바꾼다. {id}는 노드 id. */
