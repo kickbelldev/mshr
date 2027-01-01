@@ -197,14 +197,16 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     }
     if (e.type === "reset") {
       rev++;
-      stopped = false;
+      if (!e.ids) stopped = false;
       failedReshapes.clear();
       failedReshapeIndex.clear();
       const prev = nodes;
+      const only = e.ids && new Set(e.ids);
       nodes = fresh(graph);
       for (const [id, ns] of prev) {
         if (!nodes.has(id)) continue;
-        if (ns.status === "running") nodes.set(id, requeue(ns, false));
+        if (only && !only.has(id)) nodes.set(id, ns);
+        else if (ns.status === "running") nodes.set(id, requeue(ns, false));
         else if (ns.status === "claimed") {
           // 이미 확인을 기다리던 배정이면 처음 받은 값을 그대로 둔다 (지금 상위 노드는 다시 평가하는 중이다).
           nodes.set(id, { ...ns, stale: true, claimDeps: ns.claimDeps ?? depOutputs({ graph, nodes: prev }, id) });
@@ -524,7 +526,7 @@ export function depOutputs(state: Pick<GraphState, "graph" | "nodes">, id: strin
 export function hasStarted(events: { type: string; ids?: string[] }[]): boolean {
   for (let i = events.length - 1; i >= 0; i--) {
     const { type, ids } = events[i]!;
-    if (type === "reset") return true;
+    if (type === "reset" && !ids) return true;
     if (type === "plan" || (type === "stop" && !ids)) return false;
   }
   return false;

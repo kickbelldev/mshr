@@ -20,6 +20,7 @@ import {
   type Caller,
   currentSession,
   finishCommands,
+  listFiles,
   takeNextStep,
   NEXT_WAIT_MS,
   type ClaimedClientTask,
@@ -251,7 +252,9 @@ function recordAnswer(approved: boolean): CommandHandler {
     const r = answerApproval(store, id, { ask: values.ask, approved, text });
     startWorker(store, plan);
     if (r.reasked) {
-      out(`${id}: its inputs changed after the question was asked, so the answer was not recorded. Ask the user again: ${mshCommand("wait")}`, { ok: false, reasked: true });
+      const what = r.changed.length ? `files changed after the question was asked: ${listFiles(r.changed)}.` : "what it depends on changed after the question was asked.";
+      const again = r.rechecks.length ? ` ${r.rechecks.join(", ")} will run again first. Then ask` : " Ask";
+      out(`${id}: the approval was not recorded, because ${what}${again} the user again, and tell them what changed: ${mshCommand("wait")}`, { ok: false, reasked: true, changed: r.changed, rechecks: r.rechecks });
       return 1;
     }
     const sent = r.sentBack.length ? ` sent back to ${r.sentBack.join(", ")} with the reason.` : "";

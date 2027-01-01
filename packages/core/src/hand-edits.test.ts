@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimNext, completeAgent, describeTask } from "./agent.js";
+import { answerApproval } from "./approval.js";
 import { diagnoseGraph } from "./doctor.js";
 import { runWorker } from "./engine.js";
-import { explainNode, readKeyRecord } from "./explain.js";
+import { explainNode } from "./explain.js";
+import { readKeyRecord } from "./key-record.js";
 import { patchGraph } from "./patch.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
@@ -101,6 +103,23 @@ describe("files an agent node made, edited afterwards", () => {
     await again();
     expect(node("ok").status).toBe("ready");
     expect(state().asks.get("ok")!.id).not.toBe(ask);
+  });
+
+  it("asks again about the edited files while the user is deciding, and keeps them", async () => {
+    await start(graph({ check: { run: "cat article.md", needs: ["write"], inputs: ["article.md"] }, ok: { approve: "publish it?", needs: ["check"] } }));
+    const answer = () => answerApproval(store, "ok", { ask: state().asks.get("ok")!.id, approved: true, text: "yes" });
+    put("article.md", "my words");
+    expect(answer()).toMatchObject({ reasked: true, changed: ["article.md (modified)"], rechecks: ["check"] });
+    await runWorker(store);
+    expect(node("check").summary).toContain("my words");
+    expect(answer().reasked).toBe(false);
+    await runWorker(store);
+    expect(node("ok").status).toBe("succeeded");
+    await again();
+    // 고친 내용을 이미 보고 승인했으므로 다시 묻지 않는다.
+    expect(statuses()).toMatchObject({ write: "cached", check: "cached", ok: "cached" });
+    expect(read("article.md")).toBe("my words");
+    expect(runs("write")).toBe(1);
   });
 
   it("keeps edits of a result cached by a version that did not list the files", async () => {

@@ -65,7 +65,10 @@ export interface KeyMaterial {
   /** envInputs에 적은 변수와 값의 해시 (없는 변수는 null). */
   envInputs?: [string, string | null][];
   deps: [string, string][];
+  /** 승인 노드는 위쪽 노드가 inputs와 outputs에 적은 파일도 함께 담는다 (approval.ts). */
   inputs: [string, string][];
+  /** 승인 노드: 위쪽 노드마다 그 파일들의 해시. 어느 노드를 다시 확인할지 정한다. */
+  upstreamFiles?: [string, string][];
   outputs?: string[];
   result?: string;
   planner?: true;

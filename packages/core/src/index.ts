@@ -14,7 +14,8 @@ export { replaceFile } from "./atomic-file.js";
 export { withDirLock } from "./dir-lock.js";
 export { EventReader } from "./journal.js";
 export { cacheKey, hashInputs, hashOutputs, keyMaterial, sha256, sha256File, type KeyMaterial } from "./hash.js";
-export { diffMaterial, explainNode, readKeyRecord, renderExplanation, type Explanation, type KeyRecord } from "./explain.js";
+export { diffMaterial, explainNode, renderExplanation, type Explanation } from "./explain.js";
+export { listFiles, readKeyRecord, type KeyRecord } from "./key-record.js";
 export { runWorker, type WorkerOptions } from "./engine.js";
 export { processStart } from "./worker-owner.js";
 export {
