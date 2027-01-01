@@ -28,8 +28,10 @@ export interface CacheEntry {
   result?: unknown;
   /** 선언한 산출물(outputs) 파일 전체의 해시. 캐시를 쓸 때 지금 파일과 비교한다. */
   outputs?: string;
-  /** agent 노드: 그 산출물의 [경로, 내용 해시]. 끝낸 뒤 어느 파일을 고쳤는지 알아본다 (hand-edits.ts). */
+  /** agent 노드와, 뒤에 agent 노드가 있는 명령: 그 산출물의 [경로, 내용 해시]. 끝낸 뒤 어느 파일을 고쳤는지 알아본다 (hand-edits.ts). */
   files?: [string, string][];
+  /** 결과를 낸 때 (cachePut이 적는다). */
+  made?: string;
 }
 
 export const STATE_DIR = ".mshr";
@@ -263,7 +265,9 @@ export class Store {
   cacheGet(key: string): CacheEntry | null {
     const path = join(this.dir, "cache", `${key}.json`);
     try {
-      return JSON.parse(readFileSync(path, "utf8")) as CacheEntry;
+      const entry = JSON.parse(readFileSync(path, "utf8")) as CacheEntry;
+      // 때를 적지 않던 판의 결과는 파일을 쓴 때로 본다.
+      return { ...entry, made: entry.made ?? statSync(path).mtime.toISOString() };
     } catch (err) {
       if (err instanceof SyntaxError || (err as NodeJS.ErrnoException)?.code === "ENOENT") return null; // 없거나 이전 버전의 쓰기가 중단된 캐시는 다시 계산한다.
       throw err;
@@ -273,7 +277,7 @@ export class Store {
   cachePut(key: string, entry: CacheEntry, logFrom?: string): void {
     const base = join(this.dir, "cache", key);
     if (logFrom && existsSync(logFrom)) copyFileSync(logFrom, `${base}.log`);
-    replaceFile(`${base}.json`, JSON.stringify(entry) + "\n");
+    replaceFile(`${base}.json`, JSON.stringify({ ...entry, made: new Date().toISOString() }) + "\n");
   }
 
   /** 캐시에 저장된 로그를 노드의 runs/ 디렉터리로 되살린다. */

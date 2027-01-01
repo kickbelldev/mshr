@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { planWarnings } from "./graph.js";
-import { handEdits } from "./hand-edits.js";
-import { hashOutputs, inputPaths } from "./hash.js";
+import { outputsNow } from "./cache-reuse.js";
+import { inputPaths, outputsHash } from "./hash.js";
 import { deriveState } from "./state.js";
 import type { Store } from "./store.js";
 
@@ -51,9 +51,9 @@ export function diagnoseGraph(store: Store) {
     }
     const ns = state.nodes.get(id);
     if (node.outputs && ns && (ns.status === "succeeded" || ns.status === "cached")) {
-      const actual = hashOutputs(store.root, node.outputs);
       const made = ns.key ? store.cacheGet(ns.key) : null;
-      const edits = made && handEdits(store, id, node, ns.key!, made);
+      const { left, edits } = outputsNow(store, state, id, ns.key ?? "", made);
+      const actual = outputsHash(left);
       // 이미 받아들인 수정은 달라진 것이 아니다.
       const drifted = made?.outputs !== undefined && made.outputs !== actual && edits?.outputHash !== ns.outputHash;
       if (!actual || drifted) {

@@ -88,7 +88,7 @@ nodes:
 | `envInputs` | 결과에 영향을 주는 바깥 환경 변수의 이름 목록. 아래 5절 캐시 참고. |
 | `outputs` | 노드가 만드는 파일 glob. 아래 5절 캐시 참고. |
 
-그 밖의 필드(`title`, `retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `web`, `team`, `role`, `review`, `report`)는 [그래프 파일 문서](graph-file.ko.md)의 노드 필드 표에 있다.
+그 밖의 필드(`title`, `retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `web`, `maxAge`, `team`, `role`, `review`, `report`)는 [그래프 파일 문서](graph-file.ko.md)의 노드 필드 표에 있다.
 
 노드 id는 `[a-z0-9][a-z0-9_-]*`(`each.from` 템플릿 노드는 `[a-z0-9{][a-z0-9_{}-]*`이며 `{이름}`을 포함한다). 그래프는 사이클이 없어야 한다.
 
@@ -150,14 +150,16 @@ when이 거짓이거나 모든 상위가 skipped면: skipped (아래에는 성�
   - 리뷰(`reviewOf`)는 맡길 때 리뷰할 파일의 내용을 `key.json`의 `reviewed`에 적어 두고 견준다. 리뷰받는 노드가 `outputs`를 적었으면 그 파일, 아니면 커밋하지 않은 파일과 그 작업이 시작된 뒤 커밋한 파일이다. 다른 팀의 `owns`는 뺀다. 내용만 보므로 커밋만 했거나 관계없는 파일이 생긴 것은 바뀐 것이 아니다. 리뷰 뒤에 agent 노드가 더 일했으면 지적을 받아 고친 것으로 보고 다시 맡기지 않는다.
   - 자기 입력을 늘 고치는 명령이면 끝나지 않으므로 검사는 두 번, 리뷰와 뒤의 명령까지 도는 것은 한 번만 다시 하고, 그래도 바뀐 파일은 물음에 `unchecked`로 적어 사용자에게 알린다.
 - **승인 한 번이 미치는 파일**은 `core/approval-files.ts`가 정한다: 이 노드의 `inputs`, 위쪽 노드의 `inputs`와 `outputs`, 리뷰가 본 파일, 그리고 이 승인으로 하는 명령(run 노드만 거쳐 닿는 것)의 `inputs`. 명령의 `inputs`는 승인 노드에 따로 적지 않아도 들어간다. 나란히 도는 다른 갈래가 `outputs`로 만드는 파일은 뺀다.
-  - 물을 때의 내용을 `runs/<node>/approved.json`에 적는다. 승인받은 뒤의 작업이 끝날 때마다 지금 내용으로 맞춰, 그 작업이 스스로 바꾼 파일(버전 올리기, 빌드)로는 다시 묻지 않는다. 그 작업이 도는 동안에는 견주지 않는다.
-  - 승인받은 명령을 시작하기 직전에 바뀌어 있으면 시작하지 않고 그 승인부터 다시 평가한다. 실패 뒤의 재시도와 `rerun`도 같다.
+  - 물을 때의 내용을 `runs/<node>/approved.json`에 적는다. 승인받은 뒤의 작업이 끝날 때마다 그 작업이 스스로 바꾼 파일(버전 올리기, 빌드)은 지금 내용으로 맞춰, 그것으로는 다시 묻지 않는다.
+  - 도는 동안 바뀐 파일을 그 작업이 바꿨는지 밖에서 바꿨는지는 파일만 보고 알 수 없어, 그래프에 적은 것으로 가른다(`settleApproved`, `later-edits.ts`와 같은 규칙). `outputs`에 적은 파일은 그 작업이 바꾼 것이다. `outputs`를 적지 않은 agent 작업은 파일을 고치라고 승인받은 일이라 바뀐 것을 모두 그 작업의 것으로 본다(worktree에서 일했으면 반영한 파일만). `outputs`를 적은 명령이 도는 동안 바뀐 나머지 파일은 밖에서 바뀐 것이다. 그 밖에는 알 수 없는 것(`unclear`)으로 적는다.
+  - 알 수 없는 것만 바뀌었으면 남은 명령을 시작하기 직전에 묻는다. 남은 명령이 없으면 묻지 않는다. 물음에는 그때 돌던 작업을 `during`으로 적고, 승인하면 앞의 답을 이어 간다(`continues`: 답의 출력 해시가 같다). 버전 올리기처럼 그 작업이 바꾼 것일 수 있는데 되풀이하면 안 되기 때문이다. 밖에서 바뀐 것이 확실하거나, 그 뒤에 또 바뀌었거나, 다른 안을 골랐거나, 승인 앞의 일을 `rerun`했으면 새 승인이라 아래를 모두 다시 한다.
+  - 승인받은 명령을 시작하기 직전에 바뀌어 있으면 시작하지 않고 그 승인의 물음과 답을 버린 뒤(`lapsed`가 든 `reset`) 다시 평가한다. 실패 뒤의 재시도와 `rerun`도 같다. 승인받은 다른 작업이 아직 돌고 있으면 끝날 때까지 기다렸다가 정한다. 그 작업의 `outputs`만 바뀌었으면 기다리지 않는다.
 - 물은 뒤 파일이 바뀌면 승인을 기록하지 않는다. 승인할 때 잠금 안에서 위의 파일을 다시 견준다. 바뀐 파일을 적은 위쪽 run 노드와 리뷰, 그 아래만 다시 평가하고(`ids`가 든 `reset`: 돌고 있거나 맡긴 작업은 그대로 둔다) 새로 묻는다. 그 검사가 실패하면 승인은 막힌다. 새 물음에는 지난번에 물은 뒤 바뀐 파일을 `changed`로 적는다.
   - agent 노드가 적은 파일만 바뀌었으면 작업을 다시 맡기지 않고, 바뀐 파일을 알리며 다시 묻는다. 다시 맡기면 사용자가 방금 고친 것을 덮을 수 있다. 고친 `outputs`는 이때 그 노드의 결과로 받아들이고(5절 `hand-edits.ts`) 거기서 승인까지의 명령도 다시 평가해, 승인한 뒤의 `msh run`이 같은 내용을 또 묻지 않게 한다. 사이에 다른 agent 노드가 있으면 받아들이는 일을 다음 `msh run`으로 미룬다.
-  - 보지 못하는 것이 있다: 아무 노드도 `inputs`나 `outputs`에 적지 않은 파일(`inputs` 없는 검사가 승인 앞에 있으면 `msh plan`이 알린다), `review:`가 아니라 지시문으로만 리뷰를 맡긴 agent 노드가 본 코드, Git이 없는 폴더에서 `outputs`를 적지 않은 작업의 리뷰, 묻기 전에 손댄 명령의 `outputs`. 승인이 없는 그래프에서는 통과한 검사를 다시 견주지 않는다.
+  - 보지 못하는 것이 있다: 아무 노드도 `inputs`나 `outputs`에 적지 않은 파일(`inputs` 없는 검사가 승인 앞에 있으면 `msh plan`이 알린다), `review:`가 아니라 지시문으로만 리뷰를 맡긴 agent 노드가 본 코드, Git이 없는 폴더에서 `outputs`를 적지 않은 작업의 리뷰, 묻기 전에 손댄 명령의 `outputs`, 명령이나 agent 작업이 도는 동안 밖에서도 고친 그 작업의 `outputs`. 승인이 없는 그래프에서는 통과한 검사를 다시 견주지 않는다.
   - 거절은 파일이 바뀌었어도 그대로 기록한다. 아래로 나아가는 것이 없고, 사용자가 적은 이유를 잃지 않아야 한다.
-- 승인 한 번은 명령을 한 번 성공시키는 것까지만 허락한다. `inputs`를 선언하지 않은 run 노드도 승인 노드를 바로 기다리거나 run 노드만 거쳐 이어지면(승인 → 배포 → 태그), 그 승인이 유지되는 동안은 `msh run`을 다시 부르거나 다른 노드를 더해도 지난 성공을 쓴다. 실패했거나 멈췄으면 같은 승인으로 다시 시도하고, 직접 `rerun`하거나, 명령이나 위쪽 출력이 바뀌거나, 선언한 `outputs`가 바뀌면 다시 돈다. 명령이 스스로 `inputs`를 바꿨으면 바꾼 뒤의 내용으로 캐시해(`approvedKey`) 되풀이하지 않는다. 승인과의 사이에 agent 노드가 있으면 에이전트가 고친 파일을 보는 검사일 수 있어 평소처럼 늘 돈다. 조건(`when`)이 맞지 않아 묻지 않고 건너뛴 승인은 세지 않는다. 어떤 승인을 따르는지는 `core/approval-scope.ts`의 `approvalsFor`만 정한다. 바로 기다리는 승인의 답은 상위 출력으로, run 노드를 거친 승인의 답은 `approvals`로 캐시 키에 들어가서, 중간 명령의 출력이 같아도 다시 승인하면 다시 돈다.
-- 답의 출력 해시에는 물음 id가 들어간다. 같은 말로 다시 승인해도 아래 노드는 새로 돈다.
+- 승인 한 번은 명령을 한 번 성공시키는 것까지만 허락한다. `inputs`를 선언하지 않은 run 노드도 승인 노드를 바로 기다리거나 run 노드만 거쳐 이어지면(승인 → 배포 → 태그), 그 승인이 유지되는 동안은 `msh run`을 다시 부르거나 다른 노드를 더해도 지난 성공을 쓴다. 실패했거나 멈췄으면 같은 승인으로 다시 시도하고, 직접 `rerun`하거나, 명령이나 위쪽 출력이 바뀌거나, 선언한 `outputs`가 바뀌면 다시 돈다. 명령이 스스로 `inputs`를 바꿨으면(`outputs`에도 적은 파일이어도) 바꾼 뒤의 내용으로도 캐시해(`approvedKey`) 되풀이하지 않는다. 승인과의 사이에 agent 노드가 있으면 에이전트가 고친 파일을 보는 검사일 수 있어 평소처럼 늘 돈다. 조건(`when`)이 맞지 않아 묻지 않고 건너뛴 승인은 세지 않는다. 어떤 승인을 따르는지는 `core/approval-scope.ts`의 `approvalsFor`만 정한다. 바로 기다리는 승인의 답은 상위 출력으로, run 노드를 거친 승인의 답은 `approvals`로 캐시 키에 들어가서, 중간 명령의 출력이 같아도 다시 승인하면 다시 돈다.
+- 답의 출력 해시에는 물음 id가 들어간다. 같은 말로 다시 승인해도 아래 노드는 새로 돈다(앞의 답을 이어 가는 물음은 빼고).
 - 거절은 실패다. `fixes`가 있으면 이유를 노트로 붙여 그 노드를 다시 돌리며, 사람이 매번 판단하므로 횟수 제한이 없다. 거절을 무시하게 되는 `optional`은 받지 않는다.
 - `msh wait`는 새 물음에 한 번 `approval`로 깨우고, 달리 진행할 일이 없으면 다시 `approval`을 돌려준다. 기다리는 물음과 답하는 명령은 상태 표에 늘 나온다.
 - 고를 안(`options`)이 있으면 하나를 골라야 승인된다. 안의 모양과 검사는 `core/options.ts`가 맡는다. 고른 안의 값은 노드의 `result`로, 보이던 글은 요약 맨 앞에 남아 아래 노드의 `when`과 프롬프트가 다른 결과처럼 읽는다. 값이 나올 수 있는 것뿐이므로 `msh plan`이 `when`을 미리 맞춰 본다. 승인을 다시 쓸 때는 고른 값도 함께 남고, 안을 바꾸면 물음이 달라진 것이라 새로 묻는다. 추천(`recommend`)은 표시만 한다: 미리 골라 두면 읽지 않고 승인한 것과 구분할 수 없다.
@@ -277,7 +279,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 대기와 신호 | 그래프 이름, `wait.cursor` | `core/wait.ts` (`pollWait`, `waitReason`), `core/cursor.ts`, `core/members.ts` (`orgSignals`) | `pollWait` | `readCursor`, `waitReason` | `writeCursor`, `signals.json` | | CLI (`msh wait`) |
 | 사용자 승인 | 물음 id (`ask`) | `core/approval.ts` (`askOrReuse`, `answerApproval`, `pendingApprovals`), 유효 여부는 `core/state.ts` (`asks`) | `askOrReuse` | `pendingApprovals` | `answerApproval` | 위쪽 재실행, 물은 뒤 바뀐 파일, rerun, 새 계획 | `engine.ts`, `explain.ts`, `wait.ts`, CLI |
 | 낡은 확인 (본 뒤에 파일이 바뀐 검사와 리뷰) | 노드 id + 본 파일의 내용 | `core/outdated.ts` | 맡길 때 `filesToReview` | `outdatedBefore`, `reviewedContents` | | 다시 확인 | `approval.ts`, `approval-files.ts`, `engine.ts` |
-| 승인이 미치는 파일 | 승인 노드 id + 물음 id (`runs/<노드>/approved.json`) | `core/approval-files.ts` | `keepApproved` | `approvalBasis`, `holds`, `changedSinceAsked`, `lapsedApprovals` | `settleApproved`(승인받은 작업이 끝날 때) | 새 물음, 새 계획 | `approval.ts`, `engine.ts`, `exec.ts`, `agent.ts`, `explain.ts` |
+| 승인이 미치는 파일 | 승인 노드 id + 물음 id (`runs/<노드>/approved.json`) | `core/approval-files.ts` | `keepApproved` | `approvalBasis`, `holds`, `changedSinceAsked`, `newsSinceLastAsk`, `lapsedApprovals` | `settleApproved`(승인받은 작업이 끝날 때) | 새 물음, 새 계획 | `approval.ts`, `engine.ts`, `exec.ts`, `agent.ts`, `explain.ts` |
 | 승인이 미치는 명령 | 승인 노드 id + 답의 출력 해시 | `core/approval-scope.ts` | | `approvalsFor` | | 다시 승인 | `cache-reuse.ts` |
 | 화면에서 한 사용자의 답 | 질문 번호 또는 물음 id | `core/user-reply.ts` (`replyAsUser`, `userReplies`) | `replyAsUser` | `userReplies` | | 새 계획 | `wait.ts`, `cli/map-reply.ts` (`msh mcp`, `msh map --serve`) |
 | 에이전트끼리의 말 | 말 번호 (`m1`) | `core/talk.ts`, 상태는 `core/message-log.ts` (`MessageLog`) | `sendMessage` | `GraphState.messages`, `readInbox`, `leadMessages`, `briefing` | `answerMessage`, `handBack`, `readInbox`(읽음) | 답, 물어본 배정의 끝, rerun, 새 계획 | `agent.ts`, `client.ts`, `wait.ts`, `resume.ts`, CLI |
@@ -285,6 +287,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 팀의 경계 (다른 팀의 영역을 고쳤는가) | 노드 id (`runs/<노드>/claim-files.json`) | `core/boundary.ts` | 배정할 때 `snapshotClaim` | `detectTouched` | | | `agent.ts`, `exec.ts`, 알리는 말은 `members.ts`의 `orgSignals` |
 | 그래프 파일의 모양 (필드 이름, 값의 형식) | 필드 이름 | `core/graph-schema.ts` | | `isNodeField`, `graphSchema`(편집기가 읽는 `docs/graph.schema.json`). 이름이 가리키는 것이 있는지와 순환은 `core/graph.ts`의 `validateGraph` | | | `graph.ts`, `scripts/bundle.mjs` |
 | 끝낸 뒤 고친 산출물 | 노드 id + 캐시 키 | `core/hand-edits.ts` | | `handEdits`(받아들일 수정), `editedSince`(다시 돌 때 알릴 파일) | | 새 시작·배정 | `cache-reuse.ts`, `engine.ts`, `explain.ts`(`editsToTell`, `editsAt`), `doctor.ts` |
+| 뒤 노드가 고친 앞 노드의 파일 | 고친 노드 id (`finish`의 `rewrote`, 시작할 때의 내용은 `runs/<노드>/before.json`) | `core/later-edits.ts` | 시작하거나 맡길 때 `noteBefore`, 끝낼 때 `rewroteField` | `withoutLater`(그 변경을 되돌려 본 파일. 노드의 산출물은 `cache-reuse.ts`의 `outputsNow`로 묻는다), `changedByAgents`, `atWork`, `overwritten`, `remadeSince`, `beforeApproved` | | 앞 노드의 새 시작 | `cache-reuse.ts`, `hand-edits.ts`, `approval-files.ts`, `doctor.ts` |
+| 오래된 agent 결과 | 캐시 키 + 낸 때(`made`) | 기간은 `core/max-age.ts`, 이어 가는 실행이 쓰는 결과는 `core/state.ts`의 `inUse` | `cachePut` | `overAge` | | 모두 끝난 그래프의 `msh plan`·`msh run` | `cache-reuse.ts` |
 | 노드가 낼 결과(JSON)와 그 확인 | 노드의 `result` | `core/result-spec.ts`, 스키마는 `core/result-schema.ts` | | `resultSpec`(낼 쪽에 보이는 글이자 캐시 키), `resultProblem`(받을 수 없는 이유), `schemaError`·`pathProblem`(계획할 때) | | | `agent.ts`, `exec.ts`, `cache-reuse.ts`, `hash.ts`, `graph.ts` |
 | 계획 노드의 결과 | 노드 id + 수정안 해시 | `core/planner.ts` | | `planOps`, `unappliedPlanHash` | | | `reshape.ts`(적용), `cache-reuse.ts`, `agent.ts`, `exec.ts` |
 | 노드 상태 해석 | 노드 id | `core/node-state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면 |
@@ -312,7 +316,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh init` | `.mshr/` 상태 디렉터리 생성 |
 | `msh -g <name>` / `msh -C <dir>` | 이름 있는 그래프 선택(`MSHR_GRAPH`) / 프로젝트 폴더 지정(물려받은 환경 무시) |
 | `msh plan [file|-] [--replace]` | 그래프 파일 검증 후 현재 그래프로 적재 (기본 `mshr.yaml`) |
-| `msh add <id> --run "..." / --agent "..." / --approve "..." [--needs a,b]` | 노드 추가 (`--inputs`, `--outputs`, `--runner`, `--model`, `--web`, `--team`, `--role`, `--review`, `--retries`, `--fixes`, `--cwd`, `--timeout`, `--fingerprint exit`, `--replace`. 승인 노드는 `--option`, `--recommend`) |
+| `msh add <id> --run "..." / --agent "..." / --approve "..." [--needs a,b]` | 노드 추가 (`--inputs`, `--outputs`, `--runner`, `--model`, `--web`, `--max-age`, `--team`, `--role`, `--review`, `--retries`, `--fixes`, `--cwd`, `--timeout`, `--fingerprint exit`, `--replace`. 승인 노드는 `--option`, `--recommend`) |
 | `msh rm <id>...` | 노드 삭제 (돌던 노드는 프로세스도 끝냄) |
 | `msh dep <id> --needs a,b` | 의존 관계 변경 (`--needs ""`로 비우기) |
 | `msh rerun <id>... [--note "..."]` | 캐시를 무시하고 다시 실행 (`--note`는 agent 노드에 재시도 피드백 전달) |
@@ -548,9 +552,19 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
 - 명령이 받는 환경은 `core/run-env.ts`가 정하고 실행과 캐시 키가 함께 쓴다. `envInputs`에 적은 변수는 값의 해시가 키에 들어간다. 워커가 이미 돌고 있으면 새 `msh run`을 부른 셸이 아니라 워커가 시작할 때 받은 환경을 쓴다. `msh plan`은 캐시하는 명령이 `$이름`으로 읽는데 `envInputs`에도 `env`에도 없는 변수를 알려 준다. 스크립트가 안에서 읽는 변수는 찾지 못한다.
 - run 노드는 `inputs`를 선언했을 때와 승인받은 일일 때(위 "사용자 승인")만 캐시한다. `rerun`은 그 노드의 캐시를 무시한다.
 - agent 노드는 `msh done`에 넘긴 요약/출력이 출력 해시가 된다. `outputs`를 선언하지 않았으면 Git으로 본 작업 파일의 상태(`hash.ts` `workFingerprint`)도 넣는다. 다시 실행한 결과의 요약이 같아도 파일이 달라졌으면 바로 아래 리뷰가 다시 돈다. 노드의 `cwd`가 프로젝트 밖이면 그 작업 트리도 본다. Git 상태를 읽을 수 없으면 매번 다르다고 본다. agent 노드는 `inputs` 없이도 캐시되므로, 지시문이 근거로 삼는 파일(명세, 브리프)은 `inputs`에 적어야 그 파일이 바뀔 때 다시 돈다. `msh plan`이 "per SPEC.md"처럼 읽으라는 파일이 `inputs`에 없으면 알려 준다.
+- agent 노드에 `maxAge`(`30m`, `12h`, `7d`)가 있으면 키가 같아도 그보다 오래된 결과는 새 실행에서 쓰지 않는다. 웹 조사처럼 지시문과 파일이 그대로여도 답이 달라지는 일에 쓴다. 새 실행은 모두 끝난 그래프(optional 노드의 실패는 끝난 것으로 본다)에서 부른 `msh plan`이나 `msh run`이다. 아직 끝나지 않은 실행이 낸 결과와 이미 쓰기로 한 결과(`deriveState`의 `inUse`)는 아무리 오래됐어도 그대로 쓴다: 멈췄거나 실패한 실행을 이어 갈 때, 도는 중에 `msh run`을 다시 부를 때 같은 조사를 되풀이하지 않게. 끝난 그래프에 노드를 더하거나 `rerun`하는 것도 그 실행을 잇는 것으로 본다. 결과를 낸 때는 캐시 항목의 `made`에 적고, 없는 옛 항목은 파일을 쓴 때로 본다. `maxAge`는 키에 넣지 않아 나중에 더해도 이미 있는 결과에 바로 적용된다. 승인받은 명령이 저절로 되풀이되지 않도록 run 노드는 받지 않는다. 기간을 견주는 것은 `core/max-age.ts`의 `overAge`뿐이다.
 - `outputs`(산출물 파일 glob)를 선언하면: 성공했는데 걸리는 파일이 없으면 실패로 보고, 파일 내용 해시를 출력 해시에 넣어 로그가 같아도 산출물이 바뀌면 아래 노드가 다시 돌고, 캐시 적중이어도 지금 파일이 그때와 다르거나 지워졌으면 다시 실행한다(agent 노드에서 고친 파일은 아래처럼 다룬다). 캐시는 산출물 자체를 저장하거나 되살리지 않는다(빌드 시스템의 원격 캐시와 다른 점).
+- 아래 노드가 위 노드의 `outputs`를 고치는 그래프(초안 쓰기 → 다듬기, 코드 생성 → 손보기)에서는, 아래 노드가 고친 것을 위 노드가 바뀐 것으로 보지 않는다(`core/later-edits.ts`). 그렇게 보면 고치는 일을 `msh run`마다 새로 하거나, 위의 명령이 파일을 다시 만들어 고친 내용을 지운다.
+  - 노드를 시작할 때와 끝낼 때 위 노드들의 `outputs`를 견줘, 바꾼 파일과 앞뒤 해시를 `finish`의 `rewrote`에 적는다. 위 노드의 파일을 견줄 때는 그 노드가 마지막으로 시작한 뒤의 `rewrote`를 나중 것부터 되돌려 본다. 지금 내용이 적어 둔 것과 다르면 그 뒤에 다른 누가 고친 것이라 되돌리지 않는다.
+  - 누가 고쳤는지는 파일 내용만으로 알 수 없다. `outputs`를 적은 노드는 거기 적은 파일만, 적지 않은 agent 노드는 도는 동안 바뀐 것을 모두 그 노드가 고친 것으로 본다. agent 노드가 적지 않은 파일이 도는 동안 바뀐 것도 기록은 남기고, 아래의 "다시 만들지 않는" 판단에만 쓴다. `outputs`를 적지 않은 명령과 리뷰는 고치는 일로 보지 않는다. 나란히 돈 다른 갈래도 같은 변경을 적었으면 `outputs`에 적은 쪽의 것으로만 본다.
+  - agent 노드의 `inputs`도 자기와 아래 노드가 고치기 전의 내용으로 키를 만든다. 명령의 `inputs`는 검사가 읽는 것일 수 있어 늘 지금 내용을 본다. 그래서 고치는 노드 앞의 검사는 고친 뒤에 한 번 다시 돌고, 그 출력이 달라지면 고치는 노드도 한 번 더 돈다.
+  - 고친 노드가 `outputs`에 적은 파일을 그 뒤에 사람이 고쳤으면 그 노드의 결과를 고친 것으로 받아들인다(바로 아래 규칙). 위 노드나 고치는 노드를 다시 돌리지 않고 그 아래만 돈다. 고치는 노드가 같은 파일을 `inputs`에도 적었을 때도 같다: 위 노드가 만든 파일이면 그 수정은 입력이 아니라 결과가 바뀐 것이다. 만드는 위 노드가 없으면 전처럼 입력이 바뀐 것이라 다시 돈다.
+  - 위가 명령이어도, 아래 agent 노드가 일하는 동안 바뀐 파일에 기록되지 않은 수정이 있으면 명령으로 다시 만들지 않는다. 에이전트와 사람이 한 일은 되찾을 수 없기 때문이다. agent 노드의 산출물처럼 고친 내용을 결과로 받아들이고, 고치는 노드가 `outputs`에 적지 않았으면 그 노드가 고친 내용 위에서 한 번 더 돈다. 명령의 `inputs`나 정의가 바뀌었거나, `inputs`가 없거나, `rerun`했으면 명령이 파일을 새로 만든다.
+  - 지금 일하고 있는 노드(`atWork`)가 여기까지 바꾼 것도 그 노드가 고친 것으로 본다. 도는 중에 `msh run`을 다시 불러도 위의 명령이 파일을 다시 만들거나 맡긴 작업을 거두지 않는다.
+  - 위 노드가 다시 돌아 파일을 새로 만들었으면, 캐시가 맞아도 고치는 일을 다시 한다(`overwritten`). 고치는 노드가 어차피 다시 돌 때(지시문이 바뀌었거나 실패했을 때) 위가 명령이고 그 파일에 사람이 고친 것이 없으면, 명령부터 다시 돌려 깨끗한 파일에서 고친다.
+  - 승인받은 뒤의 작업이 승인 앞의 `outputs`를 고쳐도 다시 묻지 않는다.
 - agent 노드가 끝낸 뒤 `outputs` 파일을 사람이나 다른 작업이 고쳤으면 다시 돌리지 않고 고친 내용을 그 노드의 결과로 받아들인다(`core/hand-edits.ts`). 에이전트는 같은 파일을 다시 만들지 않으므로 다시 돌리면 고친 내용을 되찾을 수 없다. 출력 해시에 고친 내용이 들어가 아래 노드는 한 번 다시 돌고, 요약에 고친 파일이 붙는다. 그 노드의 마지막 기록이 같은 키의 성공일 때만 그렇게 본다. 그 뒤에 시작하거나 맡긴 적이 있으면 실패한 시도가 반쯤 쓴 파일일 수 있고, 키가 다르면 다른 입력으로 만든 파일이라 다시 실행한다. 만든 파일이 하나라도 없어졌을 때도 다시 실행한다. `rerun`이나 바뀐 입력 때문에 다시 돌 때는 고쳐진 파일을 `runs/<node>/key.json`의 `edited`에 적고, 프롬프트와 `msh task`에서 그 내용을 지키라고 알린다.
-- 캐시를 쓸지 정할 때 그 이유(첫 실행, 바뀐 입력 파일, 바뀐 상위 출력, rerun, inputs 없음, 다시 승인함, 산출물 바뀜)를 `runs/<node>/key.json`에 적어 두고 `msh why`가 보여 준다.
+- 캐시를 쓸지 정할 때 그 이유(첫 실행, 바뀐 입력 파일, 바뀐 상위 출력, rerun, inputs 없음, 다시 승인함, 산출물 바뀜, 기간 지남)를 `runs/<node>/key.json`에 적어 두고 `msh why`가 보여 준다.
 
 ## 5b. 비용 상한
 
@@ -565,7 +579,7 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
   .gitignore               상태 전체를 git에서 뺀다 (`*`)
   graph.json               plan·patch 뒤 갱신하는 그래프 사본
   events.jsonl             모든 상태 변화의 추가 전용 로그 (재개와 디버깅의 근거)
-  runs/<node>/             노드별 출력(log), 내장 claude가 한 일(steps.jsonl, 캐시에서 되돌리면 없다), 프롬프트, 결과, 캐시 판단 이유(key.json), claim-files.json, _member-<name>/boot.md
+  runs/<node>/             노드별 출력(log), 내장 claude가 한 일(steps.jsonl, 캐시에서 되돌리면 없다), 프롬프트, 결과, 캐시 판단 이유(key.json), 시작할 때 본 앞 노드의 파일(before.json), claim-files.json, _member-<name>/boot.md
   cache/<hash>.{json,log}  콘텐츠 주소 캐시 항목과 저장된 로그 (참조 없는 오래된 항목은 msh gc가 지운다)
   tmp/                     Git 임시 인덱스(index-*)와 멤버 임시 메모 파일
   graphs/<name>/           이름 있는 그래프별 상태 (같은 구조)

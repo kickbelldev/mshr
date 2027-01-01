@@ -5,14 +5,15 @@ import { join, resolve } from "node:path";
 import { askOrReuse } from "./approval.js";
 import { lapsedApprovals } from "./approval-files.js";
 import { budgetUse, overBudget } from "./budget.js";
-import { cacheLookup, reviewKeyMatches } from "./cache-reuse.js";
+import { cacheLookup, outputsNow, reviewKeyMatches } from "./cache-reuse.js";
 import { talkCommands } from "./commands.js";
 import type { Event, TimedEvent } from "./events.js";
 import { dataEnv, execCommand, resultFile, type ExecSpec } from "./exec.js";
 import { APPROVAL_KEPT, editsToTell, keptEdits, missReasons } from "./explain.js";
 import { descendants, isDynamicEach, nodeKind } from "./graph.js";
-import { handEdits, withEdits } from "./hand-edits.js";
+import { withEdits } from "./hand-edits.js";
 import { readKeyRecord, writeKeyRecord } from "./key-record.js";
+import { noteBefore } from "./later-edits.js";
 import { readNotes } from "./notes.js";
 import { filesToReview } from "./outdated.js";
 import { patchGraph, StaleGraph } from "./patch.js";
@@ -137,15 +138,16 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         continue;
       }
       const runner = resolveNodeRunner(graph, node);
-      const { key, material, forced, cacheable, approved, hit, edits, reuseIssue } = cacheLookup(store, state, id, runner);
+      const { key, material, forced, cacheable, approved, hit, edits, reuseIssue, aged } = cacheLookup(store, state, id, runner);
       // 시작을 기록하면 지난번에 끝낸 뒤의 수정인지 더는 알 수 없으므로 여기서 본다.
-      const edited = hit ? [] : editsToTell(store, id, node);
+      const edited = hit ? [] : editsToTell(store, graph, id);
       const reviewed = node.reviewOf === undefined ? undefined : filesToReview(store.root, state, id);
       const decide = (decision: "ran" | "cached" | "handed-over") => {
         const reasons =
           decision === "cached"
             ? [
                 approved ? "it already succeeded under the current approval" : node.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run",
+                ...(aged ? [`${aged}, but the run that uses it has not finished yet`] : []),
                 ...(edits ? [keptEdits(id, node, edits.files)] : []),
               ]
             : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
@@ -159,9 +161,9 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           if (!reviewKeyMatches(store, now, id, key)) return "evicted";
           const stored = store.cacheGet(key);
           // 고친 산출물을 받아들일 때는 그 사이 또 고쳤을 수 있으므로 다시 읽는다.
-          const liveHit = stored && withEdits(stored, edits && handEdits(store, id, node, key, stored));
+          const liveHit = stored && withEdits(stored, edits && outputsNow(store, now, id, key, stored).edits);
           if (!liveHit || (node.outputs && liveHit.outputs !== hit.outputs)) return "evicted";
-          const { outputs: _outputs, files: _files, ...entry } = liveHit;
+          const { outputs: _outputs, files: _files, made: _made, ...entry } = liveHit;
           store.restoreLog(key, id);
           store.append({ type: "finish", id, status: "cached", key, ...entry, rev: state.rev });
           return "cached";
@@ -189,6 +191,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           progressed = true;
           continue;
         }
+        noteBefore(store, graph, id);
         if (recordIfCurrent(store, state.rev, id, { type: "ready", id, key, rev: state.rev })) {
           decide("handed-over");
         }
@@ -197,9 +200,11 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       }
       if (running.size >= concurrency) continue;
       // 승인한 뒤 바뀐 파일로는 시작하지 않는다: 그 승인부터 다시 평가해 새로 묻는다.
-      const lapsed = lapsedApprovals(store, state, id);
+      const { lapsed, unsettled } = lapsedApprovals(store, state, id);
+      // 함께 도는 작업이 바꾸는 중일 수 있으면 그 작업이 끝난 뒤에 정한다.
+      if (unsettled) continue;
       if (lapsed.length > 0) {
-        recordIfCurrent(store, state.rev, id, { type: "reset", ids: [...descendants(graph, lapsed)] });
+        recordIfCurrent(store, state.rev, id, { type: "reset", ids: [...descendants(graph, lapsed)], lapsed });
         progressed = true;
         break;
       }
@@ -235,6 +240,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : undefined;
         // 잠금 안에서 시작이 승인됐을 때만 실행한다 (그 사이 그래프가 바뀌었으면 옛 명령을 돌리지 않는다).
         const token = randomUUID();
+        noteBefore(store, graph, id);
         if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev, token })) {
           // 그래프가 바뀌었다: 이 판에서 고른 나머지도 낡았으니 새로 읽고 다시 고른다.
           progressed = true;
@@ -299,6 +305,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           perRunner.set(runner.name, (perRunner.get(runner.name) ?? 1) - 1);
         });
       } else {
+        noteBefore(store, graph, id);
         if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
           progressed = true;
           break;

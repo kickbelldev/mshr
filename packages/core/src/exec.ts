@@ -1,6 +1,8 @@
 import { settleApproved } from "./approval-files.js";
 import { approvedKey, reviewKeyMatches } from "./cache-reuse.js";
 import { listFiles } from "./key-record.js";
+import { descendants } from "./graph.js";
+import { rewroteField } from "./later-edits.js";
 import { watchInputs } from "./input-watch.js";
 import { nodeEnv } from "./run-env.js";
 import { limitSummary } from "./summary-limit.js";
@@ -204,6 +206,10 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
         // 결과를 기록하는 일(본 트리 반영, 캐시, finish)은 잠금 하나 안에서, 이 실행이 지금도 그 노드의 실행일 때만 한다.
         // 실행 중에 노드가 바뀌었으면 결과를 버린다. 다시 평가로 넘어간(stale) 실행은 캐시에 남기되,
         // worktree 실행이면 본 트리에 반영하지 않고 버린다 (반영 없이 캐시만 남으면 다음 평가가 변경 없이 넘어간다).
+        /** 본 트리에 반영한 파일. 본 트리에서 바로 일했으면 undefined. */
+        let applies: string[] | undefined = exec.worktree ? [] : undefined;
+        /** 산출물을 파일마다 적어 둘까. 명령의 것은 뒤에 고칠 에이전트가 있을 때만 쓰인다. */
+        const listsFiles = (now: GraphState) => exec.agent || [...descendants(now.graph!, [id])].some((x) => now.graph!.nodes[x]?.agent !== undefined);
         const record = (now: GraphState) => {
           const ns = now.nodes.get(id);
           if (!stopped && isCurrentRun(now, id, key) && ns!.handedBack) {
@@ -217,14 +223,14 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
             const files = kept ? `\nIts file changes are not in the tree. They are kept as commit ${kept.slice(0, 10)}.` : "";
             const left = exec.worktree ? retire(store, id, exec.worktree) : "";
             const text = `The previous attempt put this step back to wait for an answer (see the messages about this step).${files}${left}\nWhat it reported:\n${report}`;
-            store.append({ type: "finish", id, status: "failed", handedBack: true, key, exitCode, summary: limitSummary(text), ...cost(costUsd) });
+            store.append({ type: "finish", id, status: "failed", handedBack: true, key, exitCode, summary: limitSummary(text), ...cost(costUsd), ...rewroteField(store, id, applies) });
             return;
           }
           if (stopped || !isCurrentRun(now, id, key) || (ns!.stale && exec.worktree)) {
             // 결과를 쓰지 않는다. finish는 stale 노드를 다시 대기시키고 시도·비용만 센다.
             const left = exec.worktree ? retire(store, id, exec.worktree) : "";
             const why = stopped ? `stopped: ${stopped}` : "discarded: the node changed while running";
-            store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `${why}${left}\n${summary}`, ...cost(costUsd) });
+            store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `${why}${left}\n${summary}`, ...cost(costUsd), ...rewroteField(store, id, applies) });
             return;
           }
           if (ok && node.planner && result !== undefined) {
@@ -246,6 +252,7 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
                 summary = `could not finish applying the changes to the main tree: ${error instanceof Error ? error.message : String(error)}\n${summary}`;
               }
               if (applied?.ok) {
+                applies = applied.files;
                 if (applied.warning) summary += `\n${applied.warning}`;
                 const t = detectTouched(store, now, id, ns!.startedAt ?? new Date().toISOString(), applied.files);
                 if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
@@ -284,30 +291,30 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
             if (result !== undefined) outputHash = sha256(`${outputHash}\n${JSON.stringify(result)}`);
             const withResult = result !== undefined ? { result } : {};
             const moved = changedInputs();
-            const again = moved.length > 0 ? approvedKey(store, now, id) : undefined;
-            if (again) {
-              // 승인받은 명령이 자기 입력을 바꿨다(버전 올리기). 승인 한 번은 성공 한 번까지라 바꾼 뒤의 내용으로 적어 두고 되풀이하지 않는다.
-              store.cachePut(again, { outputHash, summary, exitCode, ...withResult, ...(outputs ? { outputs } : {}) }, logPath);
-            } else if (moved.length > 0) {
+            const entry = { outputHash, summary, exitCode, ...withResult, ...(outputs ? { outputs } : {}), ...(outputs && listsFiles(now) ? { files: made } : {}) };
+            // 승인받은 명령이 자기 입력을 바꿨으면(버전 올리기) 승인 한 번은 성공 한 번까지라 바꾼 뒤의 내용으로도 적어 두고 되풀이하지 않는다.
+            const again = approvedKey(store, now, id);
+            if (again && (moved.length > 0 || again !== key)) store.cachePut(again, entry, logPath);
+            if (moved.length > 0 && !again) {
               // 출력 해시에는 넣지 않는다: 하위 노드가 읽는 출력은 그대로다.
               summary = limitSummary(`inputs changed while it ran (${listFiles(moved)}), so this result is not cached; the next run checks again\n${summary}`);
-            } else if (reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
-              store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...(outputs ? { outputs } : {}), ...(outputs && exec.agent ? { files: made } : {}) }, logPath);
+            } else if (moved.length === 0 && reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
+              store.cachePut(key, entry, logPath);
             }
-            store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
+            store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult, ...rewroteField(store, id, applies) });
           } else {
             // 고친 뒤에도 검사가 똑같이 실패하면 더 돌려보내지 않는다: 고칠 대상이 아니라 검사 자체가 문제일 때가 많다.
             const same = node.fixes !== undefined && !unfitResult && failedSameWay(store, id, summary);
             if (same) summary = `${SAME_FAILURE}\n${summary}`;
-            store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...(unfitResult ? { unfitResult } : {}), ...cost(costUsd) });
+            store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...(unfitResult ? { unfitResult } : {}), ...cost(costUsd), ...rewroteField(store, id, applies) });
             if (!same && !ns!.stale) exec.onFail?.(summary, unfitResult);
           }
         };
         store.withLock(() => {
           const now = deriveState(store.events());
-          // 실패하거나 멈춘 명령도 파일을 바꿨을 수 있다.
-          if (now.graph?.nodes[id]) settleApproved(store, now, id);
           record(now);
+          // 실패하거나 멈춘 명령도 파일을 바꿨을 수 있다. worktree의 변경은 기록하면서 본 트리에 들어온다.
+          if (now.graph?.nodes[id]) settleApproved(store, now, id, applies);
         });
         done();
       });

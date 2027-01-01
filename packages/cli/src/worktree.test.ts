@@ -43,6 +43,7 @@ it("does not move while a step is being worked on in the user's folder", () => {
   writeFileSync(join(home, "graph.yaml"), "version: 1\nnodes:\n  a:\n    agent: do it\n");
   expect(msh(id, "plan", join(home, "graph.yaml")).status).toBe(0);
   expect(msh(id, "run").status).toBe(0);
+  expect(msh(id, "wait", "--timeout", "10").status).toBe(0);
   expect(msh(id, "next", "a").text).toContain("--claim");
   expect(msh(id, "worktree", "크게")).toMatchObject({ status: 2, text: expect.stringContaining("user's folder: a.") });
   expect(worktreeAsk(readWork(id)!)).toBeUndefined();

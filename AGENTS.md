@@ -11,6 +11,7 @@
 - 두 모듈이 서로 부르게 만들지 않는다(`core/src/modules.test.ts`가 확인한다). 필요해지면 양쪽이 함께 쓰는 것을 맡을 모듈로 옮기고, 검사에 예외를 더하지 않는다.
 - 계획과 워커 소유권은 `lifecycle.ts`, 편집 후 재실행과 배정 해제 알림 대상은 `graph-edits.ts`, 대기 종료 사유는 `wait.ts`가 결정한다. CLI에서 그래프 잠금을 잡거나 `events.jsonl`에 직접 쓰지 않는다.
 - 사용자 승인의 물음과 답은 `approval.ts`가 맡고, 유효한 물음은 `deriveState`의 `asks`로만 판단한다. 승인을 노드 캐시에 저장하지 않는다. 어떤 명령이 승인받은 일이라 한 번만 성공해야 하는지는 `approval-scope.ts`의 `approvalsFor`로만 정한다. 통과한 검사나 리뷰가 지금 파일에도 맞는지는 `outdated.ts`의 `outdatedBefore`로, 승인 하나가 어느 파일의 어떤 내용까지인지는 `approval-files.ts`로만 판단한다.
+- 노드의 산출물이 바뀌었는지는 `cache-reuse.ts`의 `outputsNow`로만 본다. 아래 노드가 고친 것을 `later-edits.ts`가 되돌려 준다. 노드를 시작하거나 끝내는 기록을 새로 만들면 `noteBefore`와 `rewroteField`를 함께 부른다.
 - 사용자가 화면에서 직접 한 답은 `user-reply.ts`의 `replyAsUser`로만 기록한다. `via`를 남기는 CLI 명령을 만들지 않는다: 에이전트가 사용자인 것처럼 기록하게 된다.
 - 스킬이 어디에 있고 누구에게 보이는지는 `project/skill-places.ts`, 사용자의 스킬 폴더를 바꾸는 일은 `project/skill-moves.ts`, 작업에 건네는 일은 `core/skills.ts`의 `handOutSkills`가 맡는다. 사용자의 폴더는 사용자가 본 그대로일 때만 바꾸고, 밀려난 것은 지우지 않고 백업 폴더로 옮긴다. 플러그인을 대신 등록하거나 그 안의 훅·명령·MCP 서버를 실행하지 않는다.
 - 배정 전이는 `assign.ts`, 멤버 세션은 `session.ts`가 관리한다. 완료·실패는 현재 배정 토큰 또는 검토한 작업의 `--takeover --plan <id>`로만 처리한다. 토큰을 상태·지도 출력에 노출하지 않는다.
