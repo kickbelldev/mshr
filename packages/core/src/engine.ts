@@ -8,8 +8,9 @@ import { cacheLookup, reviewKeyMatches } from "./cache-reuse.js";
 import { talkCommands } from "./commands.js";
 import type { Event, TimedEvent } from "./events.js";
 import { dataEnv, execCommand, resultFile, type ExecSpec } from "./exec.js";
-import { APPROVAL_KEPT, missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
+import { APPROVAL_KEPT, editsToTell, keptEdits, missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
 import { isDynamicEach, nodeKind } from "./graph.js";
+import { handEdits, withEdits } from "./hand-edits.js";
 import { readNotes } from "./notes.js";
 import { patchGraph, StaleGraph } from "./patch.js";
 import { currentPlan } from "./plan.js";
@@ -125,13 +126,18 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         continue;
       }
       const runner = resolveNodeRunner(graph, node);
-      const { key, material, forced, cacheable, hit, reuseIssue } = cacheLookup(store, state, id, runner);
+      const { key, material, forced, cacheable, hit, edits, reuseIssue } = cacheLookup(store, state, id, runner);
+      // 시작을 기록하면 지난번에 끝낸 뒤의 수정인지 더는 알 수 없으므로 여기서 본다.
+      const edited = hit ? [] : editsToTell(store, id, node);
       const decide = (decision: "ran" | "cached" | "handed-over") => {
         const reasons =
           decision === "cached"
-            ? [node.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run"]
+            ? [
+                node.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run",
+                ...(edits ? [keptEdits(id, node, edits.files)] : []),
+              ]
             : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
-        writeKeyRecord(store, id, { key, material, decision, reasons });
+        writeKeyRecord(store, id, { key, material, decision, reasons, ...(edited.length ? { edited } : {}) });
       };
       if (hit) {
         const outcome = store.withLock<"cached" | "stale" | "evicted">(() => {
@@ -139,9 +145,11 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           if (now.rev !== state.rev || now.nodes.get(id)?.status !== "pending") return "stale";
           // A managed worktree may have been applied between lookup and taking the graph lock.
           if (!reviewKeyMatches(store, now, id, key)) return "evicted";
-          const liveHit = store.cacheGet(key);
+          const stored = store.cacheGet(key);
+          // 고친 산출물을 받아들일 때는 그 사이 또 고쳤을 수 있으므로 다시 읽는다.
+          const liveHit = stored && withEdits(stored, edits && handEdits(store, id, node, key, stored));
           if (!liveHit || (node.outputs && liveHit.outputs !== hit.outputs)) return "evicted";
-          const { outputs: _files, ...entry } = liveHit;
+          const { outputs: _outputs, files: _files, ...entry } = liveHit;
           store.restoreLog(key, id);
           store.append({ type: "finish", id, status: "cached", key, ...entry, rev: state.rev });
           return "cached";
@@ -225,6 +233,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           upstream,
           upstreamPath: join(store.runDir(id), "upstream.json"),
           note: state.nodes.get(id)?.note,
+          edited,
           messages,
           skills,
           shared: shared?.brief,

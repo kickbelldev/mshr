@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { approvalBasis } from "./approval.js";
 import { cacheLookup } from "./cache-reuse.js";
+import { editedSince } from "./hand-edits.js";
 import type { KeyMaterial } from "./hash.js";
 import { nodeKind } from "./graph.js";
 import { resolveNodeRunner } from "./runners.js";
@@ -26,6 +27,8 @@ export interface KeyRecord {
   material: KeyMaterial;
   decision: KeyDecision;
   reasons: string[];
+  /** 지난번에 끝낸 뒤 고쳐진 산출물. 다시 돌 때 이 내용을 지키라고 에이전트에게 알린다. */
+  edited?: string[];
   at: string;
 }
 
@@ -48,6 +51,17 @@ export function skillsAt(store: Store, id: string, node: NodeSpec, key: string |
   return (record && record.key === key && record.material.skills) || skillRefs(store, node);
 }
 
+/** 이제 다시 돌릴 노드에게 알릴, 고쳐진 산출물. 지난 시도가 끝나지 못했으면 그 시도에게 알린 것을 다시 알린다. */
+export function editsToTell(store: Store, id: string, node: NodeSpec): string[] {
+  return editedSince(store, id, node) ?? readKeyRecord(store, id)?.edited ?? [];
+}
+
+/** key로 내놓은 노드에게 알릴, 고쳐진 산출물. */
+export function editsAt(store: Store, id: string, node: NodeSpec, key: string | undefined): string[] {
+  const record = readKeyRecord(store, id);
+  return record && record.key === key ? record.edited ?? [] : editedSince(store, id, node) ?? [];
+}
+
 export function writeKeyRecord(store: Store, id: string, rec: Omit<KeyRecord, "at">): void {
   writeFileSync(recordPath(store, id), JSON.stringify({ ...rec, at: new Date().toISOString() }) + "\n");
 }
@@ -57,6 +71,11 @@ const MAX_FILES = 8;
 /** 파일 목록을 앞의 몇 개만 보여 준다. */
 export function listFiles(files: string[]): string {
   return `${files.slice(0, MAX_FILES).join(", ")}${files.length > MAX_FILES ? ` and ${files.length - MAX_FILES} more` : ""}`;
+}
+
+/** 고친 산출물을 그대로 두고 결과를 쓰는 이유. */
+export function keptEdits(id: string, node: NodeSpec, files: string[]): string {
+  return `its files were edited after it finished (${listFiles(files.length ? files : node.outputs ?? [])}), and the edits are kept (to have the agent write them again: ${mshCommand("rerun")} ${id})`;
 }
 
 /** 두 키 재료의 차이를 사람이 읽을 문장으로. */
@@ -132,7 +151,7 @@ export interface Explanation {
   status: string;
   last: KeyRecord | null;
   /** 지금 다시 평가하면 캐시를 쓸지, 건너뛸지, 아니면 무엇 때문에 다시 도는지. */
-  now: { upToDate: boolean; skipped?: boolean; reasons: string[]; waitingFor: string[] };
+  now: { upToDate: boolean; skipped?: boolean; /** 돌지는 않지만 고친 산출물을 새 결과로 낸다: 아래 노드가 다시 돈다. */ passesEdits?: boolean; reasons: string[]; waitingFor: string[] };
 }
 
 /** msh why: 마지막 판단의 이유와, 지금 다시 돌리면 어떻게 될지. */
@@ -155,6 +174,9 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
   const reasons: string[] = [];
   let upToDate = false;
   let skipped = false;
+  let passesEdits = false;
+  const edited = (node.needs ?? []).filter((d) => explainNode(store, state, d, memo).now.passesEdits);
+  const editedWhy = edited.map((d) => `${d}'s files were edited after it finished`);
   if (waitingFor.length > 0) reasons.push(`waits for ${waitingFor.join(", ")}`);
   else if (skipWhy) {
     if (whenWhy) {
@@ -177,6 +199,7 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
     const ask = state.asks.get(id);
     const upstream = (node.needs ?? []).filter(mayRun);
     if (upstream.length > 0) reasons.push(`${upstream.join(", ")} will run again first; the user is then asked again`);
+    else if (edited.length > 0) reasons.push(...editedWhy);
     else if (ask?.answer && approvalBasis(store.root, state, id).key === ask.key) upToDate = true;
     else reasons.push("the user has not approved its current state");
   } else {
@@ -185,12 +208,17 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
       // 위쪽이 다시 돌면 그 출력에 따라 이 노드도 다시 돌 수 있다.
       const upstream = (node.needs ?? []).filter(mayRun);
       if (upstream.length > 0) reasons.push(`${upstream.join(", ")} will run again first; this node reruns only if ${upstream.length > 1 ? "their outputs change" : "its output changes"}`);
+      else if (edited.length > 0) reasons.push(...editedWhy);
       else upToDate = true;
+      if (lookup.edits) {
+        if (upToDate) reasons.push(keptEdits(id, node, lookup.edits.files));
+        passesEdits = lookup.hit.outputHash !== ns?.outputHash;
+      }
     } else {
       reasons.push(...missReasons({ previous: last, ...lookup }));
     }
   }
-  const e = { id, status: ns?.status ?? "pending", last, now: { upToDate, ...(skipped ? { skipped: true } : {}), reasons, waitingFor } };
+  const e = { id, status: ns?.status ?? "pending", last, now: { upToDate, ...(skipped ? { skipped: true } : {}), ...(passesEdits ? { passesEdits: true } : {}), reasons, waitingFor } };
   memo.set(id, e);
   return e;
 }
@@ -202,8 +230,10 @@ export function renderExplanation(e: Explanation): string {
     lines.push(`last time (${e.last.at}) it ${what}${e.last.reasons.length > 0 ? " because:" : "."}`);
     for (const r of e.last.reasons) lines.push(`  - ${r}`);
   } else lines.push("it has not been evaluated yet.");
-  if (e.now.upToDate) lines.push(`now: up to date; the next ${mshCommand("run")} ${e.last?.decision === "asked" ? "keeps the approval" : "will use the cache"}.`);
-  else if (e.now.skipped) {
+  if (e.now.upToDate) {
+    lines.push(`now: up to date; the next ${mshCommand("run")} ${e.last?.decision === "asked" ? "keeps the approval" : "will use the cache"}.`);
+    for (const r of e.now.reasons) lines.push(`  - ${r}`);
+  } else if (e.now.skipped) {
     lines.push(`now: skipped; the next ${mshCommand("run")} will skip it because:`);
     for (const r of e.now.reasons) lines.push(`  - ${r}`);
   } else {

@@ -16994,6 +16994,9 @@ function resolveNodeRunner(graph, node2) {
     spec = { ...spec, command: CLAUDE_WITH_SKILLS };
   return spec && { ...spec, name, modelEnv: runnerModelEnv(name, node2.model) };
 }
+function editedNote(files) {
+  return `The user or another step edited ${files.join(", ")} after you last finished. Read the current content first and keep those edits: change only what the task or the feedback asks for instead of writing the files from scratch.`;
+}
 var RESULT_IN_PROMPT = 4e3;
 function buildPrompt(input) {
   const lines = [
@@ -17023,6 +17026,8 @@ function buildPrompt(input) {
   }
   if (input.note)
     lines.push("", "## Feedback on a previous attempt", input.note);
+  if (input.edited?.length)
+    lines.push("", "## Files edited since this step last finished", editedNote(input.edited));
   if (input.messages?.length)
     lines.push("", "## Messages about this step", ...input.messages.flatMap((m, i) => i ? ["", m] : [m]));
   if (input.skills?.length)
@@ -19066,7 +19071,9 @@ function inputPaths(root, patterns) {
   return globSync(patterns, { cwd: root, ignore: [".mshr/**"], onlyFiles: true }).sort();
 }
 function hashOutputs(root, patterns) {
-  const files = hashInputs(root, patterns);
+  return outputsHash(hashInputs(root, patterns));
+}
+function outputsHash(files) {
   return files.length === 0 ? null : sha256(JSON.stringify(files));
 }
 function workFingerprint(root, node2, id) {
@@ -20142,6 +20149,62 @@ function leadMessages(state, since = Infinity, graph) {
 import { rmSync as rmSync7 } from "node:fs";
 import { join as join14, resolve as resolve6 } from "node:path";
 
+// packages/core/dist/hand-edits.js
+function madeBy(store, id) {
+  const events = store.events();
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if ((e.type === "start" || e.type === "claim") && e.id === id)
+      return void 0;
+    if (e.type === "finish" && e.id === id && e.status !== "skipped")
+      return e.status === "failed" ? void 0 : e.key;
+  }
+  return void 0;
+}
+function differing(made, now) {
+  const before = new Map(made);
+  return now.filter(([file5, hash]) => before.get(file5) !== hash).map(([file5]) => file5);
+}
+function withEdits(entry, edits) {
+  if (!edits)
+    return entry;
+  const { outputHash, summary, outputs } = edits;
+  return { ...entry, outputHash, summary, outputs };
+}
+function handEdits(store, id, node2, key, entry) {
+  if (node2.agent === void 0 || !node2.outputs || !entry.outputs)
+    return void 0;
+  const now = hashInputs(store.root, node2.outputs);
+  const outputs = outputsHash(now);
+  if (outputs === null || outputs === entry.outputs)
+    return void 0;
+  if (entry.files) {
+    const left = new Set(now.map(([file5]) => file5));
+    if (entry.files.some(([file5]) => !left.has(file5)))
+      return void 0;
+  }
+  if (madeBy(store, id) !== key)
+    return void 0;
+  const files = entry.files ? differing(entry.files, now) : [];
+  return {
+    files,
+    outputs,
+    outputHash: sha256(`${entry.outputHash}
+edited ${outputs}`),
+    summary: limitSummary(`${entry.summary}
+Edited after this step finished, so read the files as they are now: ${(files.length ? files : node2.outputs).join(", ")}`)
+  };
+}
+function editedSince(store, id, node2) {
+  if (node2.agent === void 0 || !node2.outputs)
+    return [];
+  const key = madeBy(store, id);
+  if (key === void 0)
+    return void 0;
+  const made = store.cacheGet(key)?.files;
+  return made ? differing(made, hashInputs(store.root, node2.outputs)) : [];
+}
+
 // packages/core/dist/patch.js
 import { randomUUID as randomUUID3 } from "node:crypto";
 var PatchError = class extends Error {
@@ -20797,9 +20860,9 @@ function pruneWorktrees(root) {
 }
 
 // packages/core/dist/cache-reuse.js
-function cacheReuseIssue(root, graph, id, entry) {
+function cacheReuseIssue(root, graph, id, entry, edits) {
   const node2 = graph.nodes[id];
-  if (node2.outputs && entry.outputs !== hashOutputs(root, node2.outputs)) {
+  if (node2.outputs && !edits && entry.outputs !== hashOutputs(root, node2.outputs)) {
     return "its declared outputs were changed or removed since the cached run";
   }
   const unfit = resultProblem(node2, entry.result);
@@ -20832,17 +20895,18 @@ function cacheLookup(store, state, id, runner) {
   const { isolated, material, key } = currentKey(store, state, id, runner);
   const forced = state.nodes.get(id)?.force === true;
   const cacheable = material.reviewTarget !== null && (node2.agent !== void 0 || node2.inputs !== void 0);
-  let hit = cacheable && !forced ? store.cacheGet(key) : null;
+  const hit = cacheable && !forced ? store.cacheGet(key) : null;
   let reuseIssue;
   if (isolated)
     reuseIssue = "the reviewer may receive an isolated worktree with a different Git baseline";
   else if (material.reviewTarget === null)
     reuseIssue = "the Git review target could not be fingerprinted";
-  else if (hit)
-    reuseIssue = cacheReuseIssue(store.root, graph, id, hit);
-  if (reuseIssue)
-    hit = null;
-  return { key, material, forced, cacheable, hit, reuseIssue };
+  const edits = hit && !reuseIssue ? handEdits(store, id, node2, key, hit) : void 0;
+  if (hit && !reuseIssue)
+    reuseIssue = cacheReuseIssue(store.root, graph, id, hit, edits);
+  if (reuseIssue || !hit)
+    return { key, material, forced, cacheable, hit: null, reuseIssue };
+  return { key, material, forced, cacheable, hit: withEdits(hit, edits), ...edits ? { edits } : {}, reuseIssue };
 }
 function reviewKeyMatches(store, state, id, key, isolated = false) {
   const graph = state.graph;
@@ -21151,12 +21215,22 @@ function skillsAt(store, id, node2, key) {
   const record = readKeyRecord(store, id);
   return record && record.key === key && record.material.skills || skillRefs(store, node2);
 }
+function editsToTell(store, id, node2) {
+  return editedSince(store, id, node2) ?? readKeyRecord(store, id)?.edited ?? [];
+}
+function editsAt(store, id, node2, key) {
+  const record = readKeyRecord(store, id);
+  return record && record.key === key ? record.edited ?? [] : editedSince(store, id, node2) ?? [];
+}
 function writeKeyRecord(store, id, rec) {
   writeFileSync3(recordPath(store, id), JSON.stringify({ ...rec, at: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
 }
 var MAX_FILES2 = 8;
 function listFiles(files) {
   return `${files.slice(0, MAX_FILES2).join(", ")}${files.length > MAX_FILES2 ? ` and ${files.length - MAX_FILES2} more` : ""}`;
+}
+function keptEdits(id, node2, files) {
+  return `its files were edited after it finished (${listFiles(files.length ? files : node2.outputs ?? [])}), and the edits are kept (to have the agent write them again: ${mshCommand("rerun")} ${id})`;
 }
 function diffMaterial(before, after) {
   const out = [];
@@ -21267,6 +21341,9 @@ function explainNode(store, state, id, memo = /* @__PURE__ */ new Map()) {
   const reasons = [];
   let upToDate = false;
   let skipped = false;
+  let passesEdits = false;
+  const edited = (node2.needs ?? []).filter((d) => explainNode(store, state, d, memo).now.passesEdits);
+  const editedWhy = edited.map((d) => `${d}'s files were edited after it finished`);
   if (waitingFor.length > 0)
     reasons.push(`waits for ${waitingFor.join(", ")}`);
   else if (skipWhy) {
@@ -21291,6 +21368,8 @@ function explainNode(store, state, id, memo = /* @__PURE__ */ new Map()) {
     const upstream = (node2.needs ?? []).filter(mayRun);
     if (upstream.length > 0)
       reasons.push(`${upstream.join(", ")} will run again first; the user is then asked again`);
+    else if (edited.length > 0)
+      reasons.push(...editedWhy);
     else if (ask?.answer && approvalBasis(store.root, state, id).key === ask.key)
       upToDate = true;
     else
@@ -21301,13 +21380,20 @@ function explainNode(store, state, id, memo = /* @__PURE__ */ new Map()) {
       const upstream = (node2.needs ?? []).filter(mayRun);
       if (upstream.length > 0)
         reasons.push(`${upstream.join(", ")} will run again first; this node reruns only if ${upstream.length > 1 ? "their outputs change" : "its output changes"}`);
+      else if (edited.length > 0)
+        reasons.push(...editedWhy);
       else
         upToDate = true;
+      if (lookup.edits) {
+        if (upToDate)
+          reasons.push(keptEdits(id, node2, lookup.edits.files));
+        passesEdits = lookup.hit.outputHash !== ns?.outputHash;
+      }
     } else {
       reasons.push(...missReasons({ previous: last2, ...lookup }));
     }
   }
-  const e = { id, status: ns?.status ?? "pending", last: last2, now: { upToDate, ...skipped ? { skipped: true } : {}, reasons, waitingFor } };
+  const e = { id, status: ns?.status ?? "pending", last: last2, now: { upToDate, ...skipped ? { skipped: true } : {}, ...passesEdits ? { passesEdits: true } : {}, reasons, waitingFor } };
   memo.set(id, e);
   return e;
 }
@@ -21320,9 +21406,11 @@ function renderExplanation(e) {
       lines.push(`  - ${r}`);
   } else
     lines.push("it has not been evaluated yet.");
-  if (e.now.upToDate)
+  if (e.now.upToDate) {
     lines.push(`now: up to date; the next ${mshCommand("run")} ${e.last?.decision === "asked" ? "keeps the approval" : "will use the cache"}.`);
-  else if (e.now.skipped) {
+    for (const r of e.now.reasons)
+      lines.push(`  - ${r}`);
+  } else if (e.now.skipped) {
     lines.push(`now: skipped; the next ${mshCommand("run")} will skip it because:`);
     for (const r of e.now.reasons)
       lines.push(`  - ${r}`);
@@ -21797,6 +21885,7 @@ function describeTask(state, id, store) {
   const messages = briefing(state, id);
   const earlierWorker = state.strayWorkers.get(id);
   const shared = store && upper.shared(store)?.dir;
+  const edited = store ? editsAt(store, id, node2, state.nodes.get(id)?.key) : [];
   const skills = store ? taskSkills(store, skillsAt(store, id, node2, state.nodes.get(id)?.key)) : [];
   {
     return {
@@ -21805,6 +21894,7 @@ function describeTask(state, id, store) {
       planId: state.planId,
       instruction: node2.agent ?? "",
       note: state.nodes.get(id)?.note,
+      ...edited.length ? { edited } : {},
       ...messages.length ? { messages } : {},
       ...node2.team ? { team: node2.team, owns: state.graph?.teams?.[node2.team]?.owns ?? [] } : {},
       ...node2.role ? { role: node2.role } : {},
@@ -21932,7 +22022,8 @@ function completeAgent(store, id, opts) {
       files = r.files;
     }
     const ns = deriveState(store.events()).nodes.get(id);
-    const outputs = node3.outputs ? hashOutputs(store.root, node3.outputs) : void 0;
+    const made = node3.outputs && hashInputs(store.root, node3.outputs);
+    const outputs = made && outputsHash(made);
     if (outputs === null)
       throw missing();
     const work3 = workFingerprint(store.root, node3, id);
@@ -21945,7 +22036,7 @@ work ${work3}` : ""}`);
     writeFileSync5(logPath, output || original);
     const withResult = opts.result !== void 0 ? { result: opts.result } : {};
     if (ns.key && reviewKeyMatches(store, state, id, ns.key, !!ns0.claimWorkspace)) {
-      store.cachePut(ns.key, { outputHash, summary, ...withResult, ...outputs ? { outputs } : {} }, logPath);
+      store.cachePut(ns.key, { outputHash, summary, ...withResult, ...outputs ? { outputs, files: made } : {} }, logPath);
     }
     if (takingOver)
       transition(store, { type: "takeover", id, token, planId: opts.planId });
@@ -21994,7 +22085,7 @@ function stamps(root, patterns) {
   }
   return out;
 }
-function differing(before, after) {
+function differing2(before, after) {
   return [.../* @__PURE__ */ new Set([...before.keys(), ...after.keys()])].filter((f) => before.get(f) !== after.get(f));
 }
 function watchInputs(root, node2, keyed) {
@@ -22003,9 +22094,9 @@ function watchInputs(root, node2, keyed) {
     return () => [];
   const before = stamps(root, patterns);
   return () => {
-    let changed = differing(before, stamps(root, patterns));
+    let changed = differing2(before, stamps(root, patterns));
     try {
-      changed.push(...differing(new Map(keyed), new Map(hashInputs(root, patterns))));
+      changed.push(...differing2(new Map(keyed), new Map(hashInputs(root, patterns))));
     } catch (e) {
       changed.push(e.path ?? "unreadable input");
     }
@@ -22814,10 +22905,10 @@ It wrote: ${limitSummary(JSON.stringify(result), WROTE_SHOWN)}`);
               kept = exec.worktree && preserveWork(store, exec.worktree.path, exec.worktree.share);
             } catch {
             }
-            const files2 = kept ? `
+            const files = kept ? `
 Its file changes are not in the tree. They are kept as commit ${kept.slice(0, 10)}.` : "";
             const left = exec.worktree ? retire(store, id, exec.worktree) : "";
-            const text4 = `The previous attempt put this step back to wait for an answer (see the messages about this step).${files2}${left}
+            const text4 = `The previous attempt put this step back to wait for an answer (see the messages about this step).${files}${left}
 What it reported:
 ${report2}`;
             store.append({ type: "finish", id, status: "failed", handedBack: true, key, exitCode, summary: limitSummary(text4), ...cost(costUsd) });
@@ -22866,15 +22957,17 @@ ${summary}`;
             }
             summary += retire(store, id, w2);
           }
-          let files;
+          let outputs;
+          let made;
           if (ok && node2.outputs) {
-            const h = hashOutputs(store.root, node2.outputs);
+            made = hashInputs(store.root, node2.outputs);
+            const h = outputsHash(made);
             if (h === null) {
               ok = false;
               summary = `declared outputs were not produced: no file matches ${node2.outputs.join(", ")}
 ${summary}`;
             } else {
-              files = h;
+              outputs = h;
               outputHash = sha256(`${outputHash}
 outputs ${h}`);
             }
@@ -22896,7 +22989,7 @@ ${JSON.stringify(result)}`);
               summary = limitSummary(`inputs changed while it ran (${listFiles(moved)}), so this result is not cached; the next run checks again
 ${summary}`);
             } else if (reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
-              store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...files ? { outputs: files } : {} }, logPath);
+              store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...outputs ? { outputs } : {}, ...outputs && exec.agent ? { files: made } : {} }, logPath);
             }
             store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
           } else {
@@ -23060,6 +23153,7 @@ function clientTask(store, task, leadSleeps, more) {
     upstream: task.upstream,
     upstreamPath,
     note: task.note,
+    edited: task.edited,
     messages: task.messages,
     skills: task.skills,
     shared: upper.shared(store)?.brief,
@@ -23749,10 +23843,14 @@ ${summary}`;
         continue;
       }
       const runner = resolveNodeRunner(graph, node2);
-      const { key, material, forced, cacheable, hit, reuseIssue } = cacheLookup(store, state, id, runner);
+      const { key, material, forced, cacheable, hit, edits, reuseIssue } = cacheLookup(store, state, id, runner);
+      const edited = hit ? [] : editsToTell(store, id, node2);
       const decide2 = (decision) => {
-        const reasons = decision === "cached" ? [node2.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run"] : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
-        writeKeyRecord(store, id, { key, material, decision, reasons });
+        const reasons = decision === "cached" ? [
+          node2.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run",
+          ...edits ? [keptEdits(id, node2, edits.files)] : []
+        ] : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
+        writeKeyRecord(store, id, { key, material, decision, reasons, ...edited.length ? { edited } : {} });
       };
       if (hit) {
         const outcome = store.withLock(() => {
@@ -23761,10 +23859,11 @@ ${summary}`;
             return "stale";
           if (!reviewKeyMatches(store, now, id, key))
             return "evicted";
-          const liveHit = store.cacheGet(key);
+          const stored = store.cacheGet(key);
+          const liveHit = stored && withEdits(stored, edits && handEdits(store, id, node2, key, stored));
           if (!liveHit || node2.outputs && liveHit.outputs !== hit.outputs)
             return "evicted";
-          const { outputs: _files, ...entry } = liveHit;
+          const { outputs: _outputs, files: _files, ...entry } = liveHit;
           store.restoreLog(key, id);
           store.append({ type: "finish", id, status: "cached", key, ...entry, rev: state.rev });
           return "cached";
@@ -23844,6 +23943,7 @@ ${summary}`;
           upstream,
           upstreamPath: join18(store.runDir(id), "upstream.json"),
           note: state.nodes.get(id)?.note,
+          edited,
           messages,
           skills,
           shared: shared?.brief,
@@ -25538,9 +25638,12 @@ function diagnoseGraph(store) {
     const ns = state.nodes.get(id);
     if (node2.outputs && ns && (ns.status === "succeeded" || ns.status === "cached")) {
       const actual = hashOutputs(store.root, node2.outputs);
-      const previous = ns.key && store.cacheGet(ns.key)?.outputs;
-      if (!actual || previous && previous !== actual) {
-        warnings.push({ code: "output-drift", node: id, message: actual ? "declared outputs changed since success" : "declared outputs are missing" });
+      const made = ns.key ? store.cacheGet(ns.key) : null;
+      const edits = made && handEdits(store, id, node2, ns.key, made);
+      const drifted = made?.outputs !== void 0 && made.outputs !== actual && edits?.outputHash !== ns.outputHash;
+      if (!actual || drifted) {
+        const message = !actual ? "declared outputs are missing" : edits ? "declared outputs were edited since success; the next run keeps the edits" : "declared outputs changed since success";
+        warnings.push({ code: "output-drift", node: id, message });
       }
     }
   }
@@ -28797,6 +28900,8 @@ function renderTask(task, status) {
     lines.push(`stop first: ${stopEarlierWorker(task.earlierWorker)}`);
   if (task.note)
     lines.push(`feedback on a previous attempt: ${task.note}`);
+  if (task.edited)
+    lines.push(`files edited since this step last finished: ${editedNote(task.edited)}`);
   if (task.messages)
     lines.push("messages about this step:", ...task.messages.flatMap((m) => m.split("\n").map((l) => `  ${l}`)));
   if (task.skills?.length)

@@ -140,6 +140,11 @@ export function resolveNodeRunner(graph: GraphSpec, node: NodeSpec): ResolvedRun
   return spec && { ...spec, name, modelEnv: runnerModelEnv(name, node.model) };
 }
 
+/** 고쳐진 산출물을 지키라고 에이전트에게 알리는 말. */
+export function editedNote(files: string[]): string {
+  return `The user or another step edited ${files.join(", ")} after you last finished. Read the current content first and keep those edits: change only what the task or the feedback asks for instead of writing the files from scratch.`;
+}
+
 export interface PromptInput {
   id: string;
   /** 사람이 읽는 이름. 첫 메시지로 스레드를 구분하는 클라이언트(Codex)에서도 보이게 첫 줄에 넣는다. */
@@ -148,6 +153,8 @@ export interface PromptInput {
   upstreamPath?: string;
   upstream: { id: string; status: string; summary: string; result?: unknown; log?: string }[];
   note?: string;
+  /** 이 노드가 지난번에 끝낸 뒤 고쳐진 산출물. */
+  edited?: string[];
   /** 이 노드가 남길 결과(JSON)의 설명과, 그 JSON을 쓸 파일. */
   result?: { describe: string; path: string };
   /** 이 노드에게 준 스킬 (skills.ts). */
@@ -201,6 +208,7 @@ export function buildPrompt(input: PromptInput): string {
     }
   }
   if (input.note) lines.push("", "## Feedback on a previous attempt", input.note);
+  if (input.edited?.length) lines.push("", "## Files edited since this step last finished", editedNote(input.edited));
   if (input.messages?.length) lines.push("", "## Messages about this step", ...input.messages.flatMap((m, i) => (i ? ["", m] : [m])));
   if (input.skills?.length) lines.push("", "## Skills for this step", ...skillLines(input.skills));
   if (input.shared) lines.push("", "## What this project shares", ...input.shared);
