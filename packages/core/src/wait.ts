@@ -15,6 +15,7 @@ import { hasPendingReshape, hasPendingWork } from "./reshape.js";
 import { deriveState, type GraphState } from "./state.js";
 import { isOk, isRequiredFailure } from "./node-state.js";
 import type { Store } from "./store.js";
+import { upper } from "./upper.js";
 import { userReplies } from "./user-reply.js";
 
 /** wait의 알림 커서와 무관하게 현재 그래프 전체의 결과를 판단한다. */
@@ -140,5 +141,5 @@ export function pollWait(store: Store, start: number, deadline: number, warn?: (
   const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state.graph, state.nodes, id));
   // 자리를 기다리며 남아 있는 노드. 자리가 더 있는 리드는 기다리지 않고 넘길 수 있다.
   const waitingForSlot = reason === "agent" ? [] : readyForLead(state);
-  return { reason, failedRequired, waitingForSlot, messages: leadMessages(state, start), replies: userReplies(state, events, start), signals, state, events };
+  return { reason, failedRequired, waitingForSlot, askingToUse: upper.askingToUse(store).map(({ tool, node }) => ({ tool, ...(node ? { node } : {}) })), messages: leadMessages(state, start), replies: userReplies(state, events, start), signals, state, events };
 }

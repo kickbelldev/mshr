@@ -593,6 +593,14 @@ it("opens a graph folder outside the repository to the built-in runners, and lea
   // 웹은 MSHR_WEB이 있을 때만 열린다.
   const seen = (command: string, web: string) => execFileSync("sh", ["-c", `claude() { printf '%s\\n' "$@"; }; codex() { claude "$@"; }; ${command}`], { encoding: "utf8", env: { ...process.env, MSHR_WEB: web, MSHR_PROMPT_FILE: "/dev/null" } });
   for (const [runner, open] of [["claude", ",WebSearch,WebFetch"], ["codex", "web_search=live"]] as const) expect([seen(launch(runner, true).command, "1").includes(open), seen(launch(runner, true).command, "").includes(open.slice(1))]).toEqual([true, false]);
+  // 도구를 쓰기 전에 묻는 훅은 앱이 물려줄 때만 단다.
+  const argsOf = (runner: "claude" | "codex", hooks: string) => execFileSync("sh", ["-c", `claude() { printf '%s\\n' "$@"; }; codex() { claude "$@"; }; ${launch(runner, true).command}`], { encoding: "utf8", env: { ...process.env, MSHR_CLAUDE_HOOKS: hooks, MSHR_CODEX_HOOKS: hooks, MSHR_PROMPT_FILE: "/dev/null" } }).split("\n");
+  const hooks = `{"a b": "$HOME 'x'"}`;
+  for (const [runner, option] of [["claude", "--settings"], ["codex", "-c"]] as const) {
+    const given = argsOf(runner, hooks);
+    expect(given[given.indexOf(hooks) - 1]).toBe(option);
+    expect(argsOf(runner, "")).toEqual(given.filter((_, i) => i !== given.indexOf(hooks) && i !== given.indexOf(hooks) - 1));
+  }
   expect(launchOf({ command: "my-claude" }, true)).toEqual({ command: "my-claude", steps: false });
 });
 

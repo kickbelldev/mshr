@@ -190,6 +190,12 @@ describe("haltOf", () => {
     expect(haltOf(lead("a", { state: "stopped" }), run("a", { state: "stopped" }))).toBe("stalled");
     expect(haltOf(lead("a", { state: "done" }), run("a", { state: "stopped" }))).toBe("stalled");
   });
+  it("asks about a connected tool while the rest goes on, and calls the user again for each new question", () => {
+    const asking = (...ids: string[]) => lead("a", { asking: ids.map((id) => ({ id, tool: "mcp__gmail__send", input: {}, at: 1 })) });
+    expect([haltOf(asking("1"), run("a")), haltOf({ ...asking("1"), state: "done" }, run("a", { state: "waiting" }))]).toEqual(["tool", "tool"]);
+    const [group] = groups({ runs: [run("@a")], leads: [asking("1", "2")] });
+    expect(group).toMatchObject({ kind: "you", works: [{ tone: "user", detail: "Wants to use a tool: Gmail", call: { id: "tool:1,2", says: "Wants to use a tool: Gmail" } }] });
+  });
   it("waits for the user to read a new skill", () => {
     const made = lead("a", { state: "done", makes: "skill" });
     expect(haltOf(made, undefined, "draft:1")).toBe("draft");

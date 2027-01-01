@@ -512,7 +512,22 @@
     "Past runs": "以往的运行",
     "Delete this schedule?": "要删除此预约吗？",
     "Edit schedule": "编辑预约",
-    "Could not find these folders: {names}": "找不到这些文件夹：{names}"
+    "Could not find these folders: {names}": "找不到这些文件夹：{names}",
+    "Wants to use a tool: {service}": "想使用工具：{service}",
+    "Let the agent use this tool?": "允许智能体使用这个工具吗？",
+    "{n} more characters": "（还有 {n} 个字符）",
+    "{n} more values are not shown": "还有 {n} 项未显示",
+    "If you refuse, say why (optional)": "如果拒绝，可以说明原因（选填）",
+    "Keep allowing it": "持续允许",
+    "Allow once": "允许一次",
+    "Always allow in this work": "在这项工作中始终允许",
+    "Other work asks again": "其他工作会再次询问",
+    "Always allow in this project": "在这个项目中始终允许",
+    "You can take it back in the project settings": "可以在项目设置中撤销",
+    "Refuse": "拒绝",
+    "Ask me again": "以后再次询问",
+    "Tools it may always use": "始终允许的工具",
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "这个项目中的工作使用这些已连接的工具时不再询问。移除后会再次询问。"
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} 含有链接或过大，所以 mshr 不会移动它。请自行移动到 {home}",

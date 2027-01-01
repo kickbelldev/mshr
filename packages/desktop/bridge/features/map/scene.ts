@@ -24,6 +24,7 @@ import { tickLabel } from "../../../../ui/app/timeline.js";
 import { blocksOf, plain, type Block } from "../../lib/blocks.js";
 import { isLoose } from "@mshr/project";
 import type { Lead } from "../../entities/lead/leads.js";
+import { toolName } from "../../entities/agent/tool-name.js";
 import { dollars, raisesOf } from "../../entities/work/cost.js";
 import { pullsOf, waits } from "../../entities/work/pulls.js";
 import { brokenIn, isStoppable, type Halt, type Whereabouts } from "../../entities/work/state.js";
@@ -62,10 +63,12 @@ interface Said { from: Party; to: Party[]; when: string; text: Block[]; answer?:
 interface Party { name: string; id?: string; mark?: Mark }
 export interface Ask {
   /** 이 물음에만 붙는 이름. 물음이 바뀌면 달라진다. */
-  key: string; kind: "answer" | "approval"; id?: string; who: Party;
+  key: string; kind: "answer" | "approval" | "tool"; id?: string; who: Party;
   question: Block[]; context: Block[];
   options: { text: string; pick: string; recommended: boolean }[];
   basis: { row: Row; summary?: string }[];
+  /** kind가 tool일 때, 에이전트가 쓰려는 연결된 도구와 거기에 넘길 것. lasting: 속한 프로젝트가 있어, 거기서 계속 허락할 수 있다. */
+  tool?: { service: string; name: string; given: { name: string; value: string }[]; lasting: boolean };
 }
 /**
  * 고른 태스크. 위에는 지금 어떤지(status)와 결과나 할 일(top), 그 아래에는 한 일(task.ts가 따로 보낸다), 맨 아래에는
@@ -95,6 +98,8 @@ interface Request {
   action?: "stop" | "resume" | "begin" | "read" | "mend" | "raise";
   raises?: number[];
   broken?: string[];
+  /** 지도가 생기기 전에 리드가 물은 것. 지도가 있으면 거기(Scene.map.asks)에 있다. */
+  asks?: Ask[];
   /** broken 가운데 리드가 고칠 것이 있다. 사용자가 멈춘 것뿐이면 없다. */
   fix?: true;
   draft?: string;
@@ -198,7 +203,7 @@ function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
     talk: lead.talk().map(({ mine, text, failed }, i, { length }) => ({ mine, text: blocksOf(text), failed: failed || (lead.state === "failed" && !mine && i === length - 1) })),
     doing,
     line: (tasks && !lead.setup && lead.halt !== "stalled" && lead.halt !== "capped" && !broken.length && said) || (doing ?? say("Finished")),
-    action: working ? "stop" : lead.halt === "capped" ? "raise" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : broken.length ? "mend" : undefined, draft: lead.draft,
+    action: working ? "stop" : lead.halt === "capped" ? "raise" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : (lead.halt && lead.halt !== "tool") || lead.state === "failed" ? "resume" : broken.length ? "mend" : undefined, draft: lead.draft,
     ...(lead.halt === "capped" ? { raises: raisesOf(lead.limit!, lead.spent!) } : {}),
     ...(broken.length ? { broken: broken.map((n) => n.id), ...(broken.some((n) => !n.stopped) ? { fix: true as const } : {}) } : {}),
     ...(tasks && lead.said && lead.state === "done" && lead.run === "done" && !lead.halt ? { report: { text: blocksOf(lead.said), checks: nodes.filter((n) => n.kind === "run" && phaseIn(n) === "done").slice(-CHECKS_MAX).map((n) => ({ id: n.id, title: n.title ?? n.id })) } } : {}),
@@ -227,16 +232,18 @@ function whereabouts({ trees, where, ready }: LeadHere): string | undefined {
 }
 
 const ASK_W = 320;
+/** 도구에 넘길 것까지 보이는 물음의 너비 */
+const TOOL_W = 396;
 /** 재기 전의 어림. 한 번 그리면 잰 높이로 바뀐다. */
 const ASK_H = 280;
 
 /** 칸의 크기는 지도 화면과 같다. 물음이 있는 카드만 그 자리에서 답할 수 있게 펼치고, 시작하지 않은 계획은 모두 한 줄로 둔다. */
-function cellOf(unit: Unit, look: Look, keep: string | null, askOf: (n: MapNode) => string | undefined, draft: boolean): Cell & { ask?: string } {
+function cellOf(unit: Unit, look: Look, keep: string | null, askOf: (n: MapNode) => Ask | undefined, draft: boolean): Cell & { ask?: string } {
   const cell = sizeUnit(unit, !!look.unfolded[unit.id], keep);
   if (unit.rows.length > 1) return cell;
   const n = unit.rows[0]![0]!;
   const ask = askOf(n);
-  if (ask) return { ...cell, big: undefined, ask, width: ASK_W, height: look.heights[ask] ?? ASK_H };
+  if (ask) return { ...cell, big: undefined, ask: ask.key, width: ask.kind === "tool" ? TOOL_W : ASK_W, height: look.heights[ask.key] ?? ASK_H };
   return draft ? { ...cell, big: undefined, ...cardSize(n, true) } : cell;
 }
 
@@ -258,21 +265,24 @@ export function sceneOf(read: MapData | null, controls: Controls, look: Look, le
     join: lead || !source ? undefined : joinOf(source, `${controls.cwd ?? ""}\0${source.graph ?? ""}`),
     plan: `${controls.cwd ?? ""}\0${source?.graph ?? ""}\0${source?.planId ?? source?.startedAt ?? ""}`,
   };
-  if (!source) return { ...head, caption: lead ? [whereabouts(lead), costOf(lead)].filter(Boolean).join(" · ") : "" };
+  const uses = (nodes: Map<string, Task>) => (lead?.asking ? usesOf(lead, nodes, !!home?.id) : []);
+  if (!source) return { ...head, ...(head.request && lead?.asking ? { request: { ...head.request, asks: uses(new Map()) } } : {}), caption: lead ? [whereabouts(lead), costOf(lead)].filter(Boolean).join(" · ") : "" };
 
   const data = withQuestions(withTaskLabels(source));
   const now = data.duration;
   const nodes: Task[] = data.nodes.filter((n) => n.status !== "removed");
-  const row = (n: Task) => rowOf(n, now);
   const byId = new Map(nodes.map((n) => [n.id, n]));
+  const using = uses(byId);
+  /** 도구를 쓰려고 답을 기다리는 태스크는 도는 중이라도 사용자가 볼 것이다. */
+  const row = (n: Task): Row => (using.some(({ id }) => id === n.id) ? { ...rowOf(n, now), tone: "user", look: "waiting", icon: icons.ask, note: say("needs you") } : rowOf(n, now));
   const blocked = blockingPaths(nodes.map((n) => ({ ...n, phase: phaseIn(n) })));
   const selected = selectionIn(nodes, look.picked);
   const path = selected ? highlight(nodes, selected.id, blocked, false) : null;
   const summary = summaryOf(data);
   const draft = lead?.halt === "review";
 
-  const asks = asksOf(data, byId, row);
-  const askOf = (n: MapNode) => asks.find((ask) => ask.id === n.id)?.key;
+  const asks = [...asksOf(data, byId, row), ...using];
+  const askOf = (n: MapNode) => asks.find((ask) => ask.id === n.id);
   const cells = unitsOf(nodes).map((u) => cellOf(u, look, selected?.id ?? null, askOf, draft));
   const [right, down] = [layoutFor(cells, "right", layouts.right), layoutFor(cells, "down", layouts.down)];
   const direction = pickDirection(look.width, right, down, look.shown?.width === look.width ? look.shown.direction : undefined);
@@ -366,6 +376,30 @@ function asksOf(data: MapData, byId: Map<string, Task>, row: (n: Task) => Row): 
     key: n.ask!, kind: "approval", id: n.id, who: { name: n.title ?? say("Approval"), id: n.id, mark: markOf(n, undefined) }, question: blocksOf(n.text), context: [], options: [], basis: basis(n),
   }));
   return [...asked, ...waiting];
+}
+
+/** 넘길 것이 아주 길면 카드에 다 싣지 않는다. 잘랐으면 그렇다고 적는다. */
+const [GIVEN_MAX, VALUE_MAX] = [30, 4000];
+function givenOf(input: Record<string, unknown>): { name: string; value: string }[] {
+  const all = Object.entries(input).map(([name, value]) => {
+    const text = typeof value === "string" ? value : JSON.stringify(value, null, typeof value === "object" ? 1 : 0);
+    return { name, value: text.length > VALUE_MAX ? `${text.slice(0, VALUE_MAX)}… ${say("{n} more characters", { n: text.length - VALUE_MAX })}` : text };
+  });
+  const more = all.length - GIVEN_MAX;
+  return more > 0 ? [...all.slice(0, GIVEN_MAX), { name: "…", value: say("{n} more values are not shown", { n: more }) }] : all;
+}
+
+/** 에이전트가 쓰려는 연결된 도구. 어느 태스크가 묻는지 알면 그 카드에서 답한다. */
+function usesOf(lead: LeadHere, byId: Map<string, Task>, lasting: boolean): Ask[] {
+  const { logo, label } = providerOf(lead.agent)!;
+  return lead.asking!.map(({ id, tool, input, node }): Ask => {
+    const task = byId.get(node ?? "");
+    return {
+      key: id, kind: "tool", id: task?.id, who: task ? { name: task.title ?? task.id, id: task.id, mark: markOf(task, providerOf(agentOf(task))) } : { name: label, mark: { logo, label } },
+      question: blocksOf(say("Let the agent use this tool?")), context: [], options: [], basis: [],
+      tool: { ...toolName(tool), given: givenOf(input), lasting },
+    };
+  });
 }
 
 /** 제목 아래 한 줄: 누가 얼마나 하고 있나, 어떻게 끝났나. */

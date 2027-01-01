@@ -151,6 +151,27 @@ describe("sceneOf", () => {
     expect(sceneOf(null, at, look(), lead({ state: "failed", said: "Not logged in" }))).toMatchObject({ request: { line: "Stopped with an error", action: "resume", failed: true } });
   });
 
+  it("asks before an agent uses a connected tool, on the task that wants it or, before there is a map, with the request", () => {
+    const asking = [{ id: "t1", tool: "mcp__claude_ai_Gmail__send_message", input: { to: "a@b.c", cc: ["d@e.f"] }, at: 1, node: "색인" }, { id: "t2", tool: "mcp__jira__create", input: {}, at: 2 }];
+    const scene = sceneOf(map(working), at, look(), lead({ asking, halt: "tool" }), { id: "p1", name: "가게" });
+    expect(cards(scene)).toMatchObject({ 색인: { ask: "t1", tone: "user", note: "needs you", big: undefined }, 화면: { ask: undefined, big: true } });
+    // 나머지는 계속 돌 수 있으므로 이어서 하라고 하지 않는다.
+    expect(scene.request).toMatchObject({ action: "stop" });
+    expect(scene.request!.asks).toBeUndefined();
+    expect(scene.map!.asks).toMatchObject([
+      { key: "t1", kind: "tool", id: "색인", who: { name: "색인" }, tool: { service: "Gmail", name: "send_message", given: [{ name: "to", value: "a@b.c" }, { name: "cc", value: '[\n "d@e.f"\n]' }], lasting: true } },
+      { key: "t2", kind: "tool", who: { name: "Claude" }, tool: { service: "Jira", given: [] } },
+    ]);
+    const early = sceneOf(null, at, look(), lead({ asking: asking.slice(1), halt: "tool", state: "done" })).request!;
+    expect(early).toMatchObject({ asks: [{ key: "t2", tool: { lasting: false } }], action: undefined });
+  });
+
+  it("says so when it leaves out some of what the tool is given", () => {
+    const input = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`k${i}`, i ? i : "가".repeat(4100)]));
+    const { given } = sceneOf(null, at, look(), lead({ asking: [{ id: "t", tool: "mcp__a__b", input, at: 1 }] })).request!.asks![0]!.tool!;
+    expect([given.length, given[0]!.value.slice(-24), given[1], given[30]]).toEqual([31, "가… 100 more characters".padStart(24, "가"), { name: "k1", value: "1" }, { name: "…", value: "2 more values are not shown" }]);
+  });
+
   it("tells how the picked task is going first, and folds its instructions and neighbors below", () => {
     const failed = map([
       node("살피기", "done"), node("검사", "failed", { kind: "run", text: "pnpm test", needs: ["살피기"], summary: "exit 1\nAssertionError: 1 != 2" }), node("출시", "blocked", { needs: ["검사"] }), node("문구", "working", { needs: ["살피기"] }),
@@ -175,8 +196,8 @@ describe("sceneOf", () => {
     const data = map([working[0]!, ...channels, node("승인", "user", { kind: "approval", ask: "a1", needs: ["살피기"], text: "이대로 보낼까요?" })], {
       messages: [question("문자 보내기"), { id: "m1", t: 3, from: { kind: "agent", node: "살피기" }, to: [{ kind: "lead" }], text: "`search.ts`만 봅니다." } as MapMessage],
     });
-    const scene = sceneOf(data, at, look({ picked: { id: "살피기", origin: 0 } as Look["picked"] }), lead(), { id: "p1", name: "가게" });
-    expect(scene.map!.asks.map((ask) => scene.map!.cells.some((c) => c.ask === ask.key))).toEqual([false, true]);
+    const scene = sceneOf(data, at, look({ picked: { id: "살피기", origin: 0 } as Look["picked"] }), lead({ asking: [{ id: "t1", tool: "mcp__gmail__send_message", input: { to: "a@b.c" }, at: 1, node: "이메일 보내기" }] }), { id: "p1", name: "가게" });
+    expect(scene.map!.asks.map((ask) => scene.map!.cells.some((c) => c.ask === ask.key))).toEqual([false, true, false]);
     await expect(JSON.stringify(scene, null, 1) + "\n").toMatchFileSnapshot("scene.fixture.json");
   });
 });

@@ -227,7 +227,8 @@ impl Desk {
             self.map.reveal(picked.cloned());
         }
         window.set_window_title(&format!("{} · mshr", scene.title));
-        self.sync_drafts(scene.map.as_ref().map_or(&[][..], |map| &map.asks), window, cx);
+        let asks: Vec<_> = scene.map.iter().flat_map(|map| &map.asks).chain(scene.request.iter().flat_map(|request| &request.asks)).cloned().collect();
+        self.sync_drafts(&asks, window, cx);
         // 쓰던 칸이 사라지면 창이 초점을 돌려받는다. 그러지 않으면 단축키가 듣지 않는다.
         if wrote && !self.answering(window, cx) {
             self.focus.focus(window, cx);

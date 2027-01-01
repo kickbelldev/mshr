@@ -135,7 +135,7 @@ export function projectFinder(projects: Project[] = listProjects()): (at: Work |
 }
 
 /** 이 그래프를 지도로 쓰는 작업. 저장소의 .mshr/에 있는 지도도 가리키는 작업이 있을 수 있다. */
-function workOfGraph(root: string, graph: string | undefined): Work | undefined {
+export function workOfGraph(root: string, graph: string | undefined): Work | undefined {
   const id = workIdOf(graph);
   if (id) return readWork(id);
   const at = physical(root);

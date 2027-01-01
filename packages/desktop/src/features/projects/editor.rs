@@ -6,12 +6,12 @@ use crate::{
     app::Desk,
     features::{
         projects::called,
-        projects::wire::{Command, Folder, Member, Project},
+        projects::wire::{Command, Folder, Member, Project, Tool},
         settings::{FLAGS, Flag},
     },
     lib::{
         input::{Input, Submitted},
-        parts::{CLOSE, FOLDER, PLUS, Hint, button, icon, plain, primary},
+        parts::{CLOSE, FOLDER, PLUG, PLUS, Hint, button, icon, plain, primary},
         theme::{MONO, Theme},
         words,
     },
@@ -30,6 +30,9 @@ pub struct Editor {
     folders: Vec<Row>,
     /// FLAGS의 차례로, 이 프로젝트에서 따로 고른 것. None이면 기본값을 따른다.
     flags: [Option<bool>; FLAGS.len()],
+    /// 묻지 않고 쓰는 도구 가운데 남길 것과, 뺀 것.
+    tools: Vec<Tool>,
+    revoked: Vec<SharedString>,
     /// 지울지 한 번 더 묻는다.
     removing: bool,
     error: Option<&'static str>,
@@ -46,7 +49,7 @@ impl Desk {
         let id = project.id.clone();
         let folders = project.folders.iter().map(|folder| Self::folder_row(folder.clone(), window, cx)).collect();
         let flags = FLAGS.each_ref().map(|flag| self.works.settings.chosen(&id, flag.name));
-        self.projects.editor = Some(Editor { id, name, folders, flags, removing: false, error: None });
+        self.projects.editor = Some(Editor { id, name, folders, flags, tools: project.tools.clone(), revoked: vec![], removing: false, error: None });
         self.screens.show(Screen::Editor);
         cx.notify();
     }
@@ -82,11 +85,15 @@ impl Desk {
         let folders = editor.folders.iter().map(|row| Member { path: row.folder.path.clone(), setup: row.setup.read(cx).text().trim().to_string().into() }).collect();
         let command = Command::Project { id: Some(editor.id.clone()), name, folders };
         let flags = FLAGS.iter().zip(editor.flags).map(|(flag, on)| (editor.id.clone(), flag.name, on)).filter(|(id, name, on)| self.works.settings.chosen(id, name) != *on).collect::<Vec<_>>();
+        let revoke = (!editor.revoked.is_empty()).then(|| Command::Revoke { id: editor.id.clone(), tools: editor.revoked.clone() });
         if let Some(editor) = &mut self.projects.editor {
             editor.error = empty.then_some(say!("Give it a name, or add a folder."));
         }
         if !empty {
             self.send(command);
+            if let Some(revoke) = revoke {
+                self.send(revoke);
+            }
             for (id, name, on) in flags {
                 self.set(Some(id), name, on);
             }
@@ -218,6 +225,35 @@ impl Desk {
             }).collect::<Vec<_>>();
             div().flex().flex_col().gap(px(8.)).child(label(say!("New work"))).child(div().rounded(px(10.)).border_1().border_color(theme.line_strong).bg(theme.panel).children(rows))
         };
+        let tools = (!editor.tools.is_empty()).then(|| {
+            let rows = editor.tools.iter().enumerate().map(|(i, tool)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .h(px(44.))
+                    .pl(px(12.))
+                    .pr(px(8.))
+                    .when(i > 0, |this| this.border_t_1().border_color(theme.line))
+                    .child(icon(PLUG, 16., 1.9, theme.muted))
+                    .child(div().flex_none().max_w(px(220.)).truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).child(tool.service.clone()))
+                    .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.)).text_color(theme.muted).child(tool.name.clone()))
+                    .child(plain(SharedString::from(format!("revoke/{}", tool.id)), CLOSE, theme).tooltip(|_, cx| Hint::view(say!("Ask me again"), cx)).on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(editor) = &mut this.projects.editor {
+                            let tool = editor.tools.remove(i);
+                            editor.revoked.push(tool.id);
+                        }
+                        cx.notify();
+                    })))
+            }).collect::<Vec<_>>();
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(label(say!("Tools it may always use")))
+                .child(muted(say!("Work in this project uses these connected tools without asking. Take one out to be asked again.").into()))
+                .child(div().rounded(px(10.)).border_1().border_color(theme.line_strong).bg(theme.panel).children(rows))
+        });
         let back = button("back", theme).child(say!("Cancel")).on_click(cx.listener(|this, _, window, cx| this.leave_project(window, cx)));
         let save = primary("save", !editor.folders.is_empty() || !editor.name.read(cx).text().trim().is_empty(), theme)
             .child(say!("Save"))
@@ -280,6 +316,7 @@ impl Desk {
                 )
                 .children(suggested)
                 .child(flags)
+                .children(tools)
                 .children(editor.error.map(|error| div().text_size(px(13.)).text_color(theme.fail).child(error)))
                 .when(editor.removing, |this| this.child(muted(leaving.into())))
                 .child(div().flex().items_center().gap(px(8.)).child(remove).child(div().flex_1()).child(back).child(save)),

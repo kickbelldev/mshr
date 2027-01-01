@@ -512,7 +512,22 @@
     "Past runs": "過去的執行",
     "Delete this schedule?": "要刪除此排程嗎？",
     "Edit schedule": "編輯排程",
-    "Could not find these folders: {names}": "找不到這些資料夾：{names}"
+    "Could not find these folders: {names}": "找不到這些資料夾：{names}",
+    "Wants to use a tool: {service}": "想使用工具：{service}",
+    "Let the agent use this tool?": "允許代理使用這個工具嗎？",
+    "{n} more characters": "（還有 {n} 個字元）",
+    "{n} more values are not shown": "還有 {n} 項未顯示",
+    "If you refuse, say why (optional)": "如果拒絕，可以說明原因（選填）",
+    "Keep allowing it": "持續允許",
+    "Allow once": "允許一次",
+    "Always allow in this work": "在這項工作中一律允許",
+    "Other work asks again": "其他工作會再次詢問",
+    "Always allow in this project": "在這個專案中一律允許",
+    "You can take it back in the project settings": "可以在專案設定中撤銷",
+    "Refuse": "拒絕",
+    "Ask me again": "以後再次詢問",
+    "Tools it may always use": "一律允許的工具",
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "這個專案中的工作使用這些已連接的工具時不再詢問。移除後會再次詢問。"
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} 含有連結或過大，所以 mshr 不會移動它。請自行移動到 {home}",

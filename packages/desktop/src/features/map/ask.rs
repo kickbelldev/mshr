@@ -1,14 +1,14 @@
 //! 사용자가 답할 것 하나: 물음, 고를 것, 쓰는 칸, 보내기. 카드 안과 아래쪽 칸이 같이 쓴다.
 
-use gpui::{AnyElement, Context, Div, Entity, Focusable, FontWeight, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, ClickEvent, Context, Div, Entity, Focusable, FontWeight, SharedString, Window, deferred, div, prelude::*, px};
 
 use crate::{
     app::Desk,
-    features::map::wire::{Ask, AskKind, Command, ReplyKind},
+    features::map::wire::{Ask, AskKind, Command, Permit, ReplyKind, ToolUse},
     lib::{
         input::{Input, Submitted},
-        parts::{blocks, button, primary, row, u},
-        theme::Theme,
+        parts::{CHEVRON, Hint, PLUG, blocks, button, icon, menu, menu_item, primary, row, u},
+        theme::{MONO, Theme},
     },
     wire::Replied,
 };
@@ -18,6 +18,13 @@ pub struct Draft {
     input: Entity<Input>,
     error: Option<SharedString>,
     sending: bool,
+}
+
+fn permits(ask: &Ask, r#as: Permit, cx: &Context<Desk>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static + use<> {
+    let (key, desk) = (ask.key.clone(), cx.weak_entity());
+    move |_, _, cx| {
+        desk.update(cx, |this, cx| this.permit(&key, r#as, cx)).ok();
+    }
 }
 
 impl Desk {
@@ -53,6 +60,7 @@ impl Desk {
             AskKind::Answer if ask.options.is_empty() => word!("Answer, or ask something back"),
             AskKind::Answer => word!("Or write your own answer"),
             AskKind::Approval => word!("Say what to change, if anything"),
+            AskKind::Tool => word!("If you refuse, say why (optional)"),
         };
         let input = cx.new(|cx| Input::new(hint, cx));
         // 쓴 글에 따라 보내기 단추가 켜진다.
@@ -95,6 +103,16 @@ impl Desk {
         cx.notify();
     }
 
+    fn permit(&mut self, key: &SharedString, r#as: Permit, cx: &mut Context<Self>) {
+        self.map.granting = None;
+        let Some(draft) = self.map.drafts.get_mut(key).filter(|draft| !draft.sending) else { return };
+        draft.sending = true;
+        draft.error = None;
+        let text = if r#as == Permit::No { draft.input.read(cx).text().trim().to_string() } else { String::new() };
+        self.send(Command::Permit { key: key.clone(), r#as, text });
+        cx.notify();
+    }
+
     pub fn ask(&self, ask: &Ask, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let long = |id: &str, body: Div| div().id(SharedString::from(format!("{}/{id}", ask.key))).max_h(u(170.)).overflow_y_scroll().child(body);
         let body = div()
@@ -104,6 +122,7 @@ impl Desk {
             .text_size(u(13.))
             .line_height(u(19.5))
             .child(long("question", blocks(format!("{}/question", ask.key), &ask.question, theme)).text_size(u(14.)).line_height(u(20.)).font_weight(FontWeight::SEMIBOLD))
+            .children(ask.tool.as_ref().map(|tool| self.tool(ask, tool, theme)))
             .when(!ask.context.is_empty(), |this| this.child(long("context", blocks(format!("{}/context", ask.key), &ask.context, theme)).text_color(theme.muted)))
             .when(!ask.basis.is_empty(), |this| {
                 this.child(
@@ -118,6 +137,64 @@ impl Desk {
         let Some(draft) = self.map.drafts.get(&ask.key) else { return body };
         let empty = draft.input.read(cx).text().trim().is_empty();
         body.when(!ask.options.is_empty(), |this| this.child(self.options(ask, draft, theme, cx))).child(draft.input.clone()).child(self.answers(ask, draft, empty, theme, cx))
+    }
+
+    /// 쓰려는 도구와, 거기에 넘길 것 그대로.
+    fn tool(&self, ask: &Ask, tool: &ToolUse, theme: &Theme) -> Div {
+        let code = || div().font_family(MONO).text_size(u(12.)).text_color(theme.muted);
+        let given = (!tool.given.is_empty()).then(|| {
+            div()
+                .id(SharedString::from(format!("{}/given", ask.key)))
+                .max_h(u(200.))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(u(4.))
+                .px(u(12.))
+                .py(u(9.))
+                .rounded(u(9.))
+                .bg(theme.sunken)
+                .children(tool.given.iter().map(|given| div().flex().flex_none().gap(u(10.)).child(code().flex_none().w(u(72.)).child(given.name.clone())).child(div().flex_1().min_w_0().child(given.value.clone()))))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(u(10.))
+            .child(div().flex().items_center().gap(u(7.)).child(icon(PLUG, 15., 1.9, theme.muted)).child(div().flex_none().text_color(theme.muted).child(tool.service.clone())).child(code().flex_1().min_w_0().truncate().child(tool.name.clone())))
+            .children(given)
+    }
+
+    /// 이번만 허락하는 단추와, 계속 허락하는 길을 펼치는 화살표.
+    fn grant(&self, ask: &Ask, tool: &ToolUse, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let id = |label: &str| SharedString::from(format!("{}/{label}", ask.key));
+        let open = self.map.granting.as_ref() == Some(&ask.key);
+        let more = primary(id("more"), true, theme).rounded_l(px(0.)).px(u(0.)).min_w(u(30.)).child(icon(CHEVRON, 15., 2.2, theme.panel)).tooltip(|_, cx| Hint::view(say!("Keep allowing it"), cx)).when(!open, |this| {
+            let key = ask.key.clone();
+            this.on_click(cx.listener(move |this, _, _, cx| {
+                this.map.granting = Some(key.clone());
+                cx.notify();
+            }))
+        });
+        let once = primary(id("once"), true, theme).rounded_r(px(0.)).child(say!("Allow once")).on_click(permits(ask, Permit::Once, cx));
+        div().relative().flex().flex_none().gap(px(1.)).child(once).child(more).when(open, |this| {
+            let row = |r#as: Permit, text: &'static str, note: &'static str, cx: &mut Context<Self>| {
+                menu_item(id(text), theme)
+                    .flex_col()
+                    .items_start()
+                    .gap(px(1.))
+                    .line_height(px(19.))
+                    .child(text)
+                    .child(div().text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(note))
+                    .on_click(permits(ask, r#as, cx))
+            };
+            let work = row(Permit::Work, say!("Always allow in this work"), say!("Other work asks again"), cx);
+            let project = tool.lasting.then(|| row(Permit::Project, say!("Always allow in this project"), say!("You can take it back in the project settings"), cx));
+            let close = cx.listener(|this, _, _, cx| {
+                this.map.granting = None;
+                cx.notify();
+            });
+            this.child(deferred(menu(id("grants"), theme).absolute().bottom(u(36.)).right(px(0.)).on_mouse_down_out(close).child(work).children(project)).with_priority(1))
+        })
     }
 
     fn options(&self, ask: &Ask, draft: &Draft, theme: &Theme, cx: &mut Context<Self>) -> Div {
@@ -163,6 +240,9 @@ impl Desk {
             AskKind::Approval => line
                 .child(button(id("reject"), theme).child(say!("Reject")).on_click(reply(ReplyKind::Reject)))
                 .child(primary(id("approve"), true, theme).child(say!("Approve")).on_click(reply(ReplyKind::Approve))),
+            AskKind::Tool => line
+                .child(button(id("refuse"), theme).child(say!("Refuse")).on_click(permits(ask, Permit::No, cx)))
+                .children(ask.tool.as_ref().map(|tool| self.grant(ask, tool, theme, cx))),
         }
         .into_any_element()
     }

@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { removeProject, stateHome, type Project } from "@mshr/project";
+import { dropProjectTools, removeProject, stateHome, type Project } from "@mshr/project";
 import { choose, chosenIn, dropChoices, hasChoices, settingsOf, type Settings } from "@mshr/settings";
 
 /** chosen: 그 자리에서 고른 것만. now: 실제로 쓰는 값. */
@@ -32,10 +32,13 @@ export function setSetting(projects: Placed[], { project, name, value }: { proje
   if (layer) choose(layer, name, value);
 }
 
-/** 프로젝트를 목록에서 지울 때 거기서 고른 설정도 지운다. */
+/** 프로젝트를 목록에서 지울 때 거기서 고른 설정과 허락한 도구도 지운다. */
 export function forgetProject(projects: Placed[], id: string): void {
   const project = projects.find((one) => one.id === id);
-  if (project) dropChoices(project.dir);
+  if (project) {
+    dropChoices(project.dir);
+    dropProjectTools(project);
+  }
   removeProject(id);
 }
 

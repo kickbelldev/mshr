@@ -26,13 +26,15 @@ pub struct State {
     measured: HashSet<SharedString>,
     /// 물음마다 쓰던 답
     drafts: HashMap<SharedString, Draft>,
+    /// 도구를 계속 허락하는 길을 펼친 물음
+    granting: Option<SharedString>,
     /// 도는 태스크마다 지금 하는 일 한 줄. 카드에 보인다.
     doing: HashMap<SharedString, SharedString>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { scroll: ScrollHandle::new(), zoom: Zoom::Auto, scale: 1., covered: [0.; 2], pan: None, reveal: None, measured: HashSet::new(), drafts: HashMap::new(), doing: HashMap::new() }
+        Self { scroll: ScrollHandle::new(), zoom: Zoom::Auto, scale: 1., covered: [0.; 2], pan: None, reveal: None, measured: HashSet::new(), drafts: HashMap::new(), granting: None, doing: HashMap::new() }
     }
 }
 
@@ -42,6 +44,7 @@ impl State {
         self.scroll.set_offset(Point::default());
         self.zoom = Zoom::Auto;
         self.drafts.clear();
+        self.granting = None;
         self.measured.clear();
         self.reveal = scene.map.as_ref().and_then(|map| map.asks.iter().find_map(|ask| ask.id.clone()));
     }

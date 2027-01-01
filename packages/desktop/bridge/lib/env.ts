@@ -10,7 +10,7 @@ export type Env = NodeJS.ProcessEnv;
  * 앱을 연 자리가 남긴 것. 다른 에이전트나 msh의 멤버, msh가 띄운 에이전트의 셸에서도 앱을 열 수 있다.
  * 에이전트를 알아보는 표시는 커넥터가 밝힌 것을 그대로 쓴다: 새 커넥터가 생기면 여기서도 지워진다.
  */
-const OPENED_FROM = [...CLIENT_ENV, "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_CHILD_SESSION", "MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION", "MSHR_PROMPT_FILE"];
+const OPENED_FROM = [...CLIENT_ENV, "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_CHILD_SESSION", "MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION", "MSHR_NODE", "MSHR_PROMPT_FILE", "MSHR_WORK", "MSHR_CLAUDE_HOOKS", "MSHR_CODEX_HOOKS"];
 
 /** env에서 앱을 연 자리의 흔적을 지운다. 남으면 앱이 띄운 에이전트의 msh가 자기를 다른 에이전트나 멤버로 안다. */
 export function forgetOpener(env: Env): Env {

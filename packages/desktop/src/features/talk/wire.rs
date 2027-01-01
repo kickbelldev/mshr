@@ -7,6 +7,7 @@ use crate::{
     bridge::Sent,
     features::{
         handover::wire::{Pull, Take},
+        map::wire::Ask,
         results::wire::Remark,
     },
     lib::wire::{Block, Mark},
@@ -57,6 +58,9 @@ pub struct Request {
     /// broken 가운데 리드가 고칠 것이 있다. 사용자가 멈춘 것뿐이면 없다.
     #[serde(default)]
     pub fix: bool,
+    /// 지도가 생기기 전에 리드가 물은 것
+    #[serde(default)]
+    pub asks: Vec<Ask>,
     /// 올릴 수 있는 비용 상한 (달러). action이 Raise일 때만 있다.
     #[serde(default)]
     pub raises: Vec<u32>,

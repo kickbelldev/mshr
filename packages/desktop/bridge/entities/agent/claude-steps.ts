@@ -74,6 +74,8 @@ export class ClaudeLead {
   private lines: Lines;
   /** Agent 호출 → 태스크. 서브에이전트가 또 띄운 서브에이전트의 일도 그 태스크의 일이다. */
   private owner = new Map<string, string>();
+  /** 서브에이전트의 번호 → 그것을 띄운 Agent 호출 */
+  private calls = new Map<string, string>();
   private tasks = new Map<string, Steps>();
   private open = new Map();
   /** 리드가 태스크 밖에서 한 일. 고친 파일만 본다. */
@@ -97,6 +99,12 @@ export class ClaudeLead {
     return new Map([...this.tasks].map(([task, { wrote }]) => [task, wrote]));
   }
 
+  /** 그 번호의 서브에이전트가 지금 맡고 있는 태스크. */
+  taskOf(agent: string): string | undefined {
+    this.read();
+    return this.owner.get(this.calls.get(agent) ?? "");
+  }
+
   /** 리드가 직접 고친 파일. */
   own(): ReadonlySet<string> {
     this.read();
@@ -109,6 +117,9 @@ export class ClaudeLead {
 
   private take(event: Json | undefined): void {
     if (event?.type === "system" && event.subtype === "init" && event.cwd) this.cwd = event.cwd;
+    const call = event?.parent_tool_use_id ?? event?.tool_use_id;
+    const agent = event?.agent_id ?? (event?.subtype === "task_started" ? event.task_id : undefined);
+    if (agent && call) this.calls.set(agent, call);
     const task = event?.parent_tool_use_id ? this.owner.get(event.parent_tool_use_id) : undefined;
     const steps = task === undefined ? undefined : this.tasks.get(task);
     for (const part of partsOf(event)) {

@@ -512,7 +512,22 @@
     "Past runs": "Lancements précédents",
     "Delete this schedule?": "Supprimer cette planification ?",
     "Edit schedule": "Modifier la planification",
-    "Could not find these folders: {names}": "Dossiers introuvables : {names}"
+    "Could not find these folders: {names}": "Dossiers introuvables : {names}",
+    "Wants to use a tool: {service}": "Veut utiliser un outil : {service}",
+    "Let the agent use this tool?": "Autoriser l’agent à utiliser cet outil ?",
+    "{n} more characters": "({n} caractères de plus)",
+    "{n} more values are not shown": "{n} autres valeurs ne sont pas affichées",
+    "If you refuse, say why (optional)": "Si vous refusez, dites pourquoi (facultatif)",
+    "Keep allowing it": "Toujours autoriser",
+    "Allow once": "Autoriser une fois",
+    "Always allow in this work": "Toujours autoriser dans ce travail",
+    "Other work asks again": "Les autres travaux redemanderont",
+    "Always allow in this project": "Toujours autoriser dans ce projet",
+    "You can take it back in the project settings": "Révocable dans les réglages du projet",
+    "Refuse": "Refuser",
+    "Ask me again": "Me redemander",
+    "Tools it may always use": "Outils toujours autorisés",
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "Les travaux de ce projet utilisent ces outils connectés sans demander. Retirez-en un pour qu’on vous redemande."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} contient des liens ou est trop volumineux, donc mshr ne le déplace pas. Déplacez-le vous-même vers {home}",

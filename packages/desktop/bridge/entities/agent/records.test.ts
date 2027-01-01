@@ -76,6 +76,13 @@ it("counts the files a command says it writes, from the folder it is in", () => 
 });
 
 /** codex 0.180이 남긴 것에서 쓰는 줄과 값만 추렸다. */
+it("knows which task a Claude subagent has, by the number the tool hook gives", () => {
+  const at = { lead: { agent: "claude" as const, events } };
+  const started = (id: string, prompt: string) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Agent", input: { prompt } }] } });
+  writeFileSync(events, lines(started("call1", buildPrompt({ id: "cart-page", instruction: "만들기", upstream: [] })), { type: "system", subtype: "task_started", task_id: "a1", tool_use_id: "call1" }));
+  expect([records.taskOf("a1", ["cart-page"], viewed(at)), records.taskOf("a2", ["cart-page"], viewed(at)), records.taskOf("a1", [], viewed())]).toEqual(["cart-page", undefined, undefined]);
+});
+
 describe("a subagent that a Codex lead started", () => {
   const THREAD = "01a2c1e5-b2c8-77a1-8b90-f528f6c3bac0";
   const spawned = (id: string, prompt: string | null = null) => ({ type: "item.completed", item: { type: "collab_tool_call", tool: "spawn_agent", receiver_thread_ids: [id], prompt, status: "completed" } });
@@ -127,6 +134,7 @@ describe("a subagent that a Codex lead started", () => {
     // 먼저 뜬 서브에이전트가 나중에 이어받았으면 그쪽이 지금 하는 일이다.
     appendFileSync(rollout(), at(3, ran("msh done cart-page --claim 0123abcd --next", 0, `cart-page done.\n\n${buildPrompt({ id: "pay", instruction: "만들기", upstream: [] })}`), said("결제 다시"), wrote("b.txt")));
     expect(brief(see("pay"))).toEqual(["결제 다시", "write b.txt done"]);
+    expect([THREAD, "other"].map((id) => records.taskOf(id, ["cart-page", "pay"], viewed({ lead: { agent: "codex", events } })))).toEqual(["pay", undefined]);
     expect(brief(see())!.slice(0, 2)).toEqual(["장바구니", "write a.txt done"]);
     const all = records.wrote([node("work", 0, "pay"), node("work")], viewed({ lead: { agent: "codex", events } }));
     expect([...all].map(([id, paths]) => [id, [...paths]])).toEqual([["cart-page", ["/work/shop/a.txt"]], ["pay", ["/work/shop/b.txt"]]]);

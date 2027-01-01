@@ -11,14 +11,16 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { deriveState, endGroup, physical, Store, stopRun, type StopResult } from "@mshr/core";
-import { amendWork, briefOf, findSkill, listProjects, listWorks, makeTrees, newWorkId, placeOfWork, placesOf, readWork, removeWork, resultsOf, saveWork, stateHome, unappliedBrief, workDir, type Work } from "@mshr/project";
+import { amendWork, briefOf, findSkill, listProjects, listWorks, makeTrees, newWorkId, placeOfWork, placesOf, readWork, removeWork, resultsOf, saveWork, stateHome, toolAsks, unappliedBrief, workDir, type Project, type ToolAsk, type Work } from "@mshr/project";
 import type { Env } from "../../lib/env.js";
+import { changedAt } from "../../lib/lines.js";
 import { isAlive, runningNow } from "../../lib/processes.js";
 import { locale, say } from "../../lib/words.js";
 import { AGENTS, type AgentName } from "../agent/agents.js";
+import { hookCommand, toolHooks, type ToolHooks } from "../agent/tool-hook.js";
 import { closeSpan, openSpan, projectOf } from "../context/span.js";
 import { trackUnapplied } from "../context/unapplied.js";
 import { isReached } from "../work/cost.js";
@@ -47,6 +49,8 @@ export interface Lead extends Omit<Record_, "process" | "session" | "later" | "h
   spent?: number;
   /** 비용 상한에 닿아, 올리기 전에는 더 시킬 수 없다. waits: 그래서 전하지 못한 말이 있다. */
   capped?: { waits: boolean };
+  /** 에이전트가 연결된 도구를 쓰려고 사용자의 답을 기다린다. 리드가 쉬는 동안에도 msh가 띄운 에이전트가 물을 수 있다. */
+  asking?: ToolAsk[];
 }
 
 /** 새로 맡기는 일. apart: 저장소마다 worktree를 만들어 거기서 고친다. schedule: 이 일을 맡긴 예약. limit: 비용 상한 (달러). */
@@ -54,6 +58,9 @@ interface Ask { project?: string; folders: string[]; agent: AgentName; model?: s
 
 /** 멈추라고 한 리드가 하던 대화를 적고 자기가 띄운 명령을 거둘 동안. 넘으면 바로 끝낸다. */
 const LEAD_GRACE_MS = 5000;
+
+/** 차례를 마친 리드가 켜 둔 셸만 남기고 이만큼 말이 없으면 끝낸다. claude가 스스로 기다리는 시간과 같다. */
+const LEFT_ON_MS = 10 * 60_000;
 
 /** 목록에 두는 작업 수. 오래된 것부터 뺀다. */
 export const WORKS_MAX = 200;
@@ -67,7 +74,7 @@ export class Leads {
   /** 따로 고치는 일의 worktree. 넘기는 일(features/handover)도 이것의 차례를 지킨다. */
   readonly copies: Copies;
 
-  /** starter: 준비 명령을 돌리고 리드를 띄우는 프로그램 (launch.ts). */
+  /** starter: 준비 명령을 돌리고 리드를 띄우는 프로그램 (launch.ts). 에이전트가 부르는 훅(ask-tool.ts)도 이것이다. */
   constructor(private msh: string, private env: Promise<Env>, private starter = process.argv[1]!) {
     mkdirSync(join(this.dir, "bin"), { recursive: true });
     // 에이전트가 부르는 msh는 언제나 이 앱의 것이다. 사용자가 msh를 깔지 않았어도 된다.
@@ -85,9 +92,10 @@ export class Leads {
 
   /** 최근 것부터. 터미널에서 만든 지도를 옮겨 온 작업에는 리드가 없다. */
   list(works = listWorks(WORKS_MAX)): Lead[] {
+    const projects = listProjects();
     return works.flatMap((work) => {
       const record = readLead(work.id, work);
-      return record ? [this.lead(record)] : [];
+      return record ? [this.lead(record, projects)] : [];
     });
   }
 
@@ -99,13 +107,14 @@ export class Leads {
 
   private running = (record: Record_) => this.launching.has(record.id) || isAlive(record.process);
 
-  private lead(record: Record_): Lead {
+  private lead(record: Record_, projects?: Project[]): Lead {
     // 살아 있는지 먼저 본다: 그 뒤에 읽어야 죽기 직전에 찍은 마지막 줄이 빠지지 않는다.
     const running = this.running(record);
     const log = this.log(record).latest(running);
     const ended = log.last("ended");
     const named = (text: string) => namesOnly(record.id, text);
     const { process: _, session: __, later = [], halted, held, ...rest } = record;
+    const asking = toolAsks(record, projects);
     const spent = record.limit === undefined ? undefined : this.log(record).whole().spent;
     return {
       ...rest,
@@ -115,6 +124,7 @@ export class Leads {
       talk: () => [...this.log(record).whole().talk(running), ...later.map((text) => ({ mine: true, text }))].map((one) => ({ ...one, text: named(one.text) })),
       doing: running ? log.last("did")?.text : undefined,
       ...(running && log.setup?.state === "running" ? { setup: log.setup.command } : {}),
+      ...(asking.length ? { asking } : {}),
       ...(spent === undefined ? {} : { spent }),
       ...(!running && spent !== undefined && isReached(record.limit, spent) ? { capped: { waits: later.length > 0 || !!held } } : {}),
     };
@@ -223,7 +233,8 @@ export class Leads {
   async rerun(id: string, nodes: string[]): Promise<void> {
     const record = readLead(id);
     if (!record) return;
-    const env = this.envOf(record, await this.env);
+    const given = await this.env;
+    const env = this.envOf(record, given, await this.hooks(given));
     await new Promise<void>((done, fail) => execFile(process.execPath, [this.msh, "rerun", ...nodes], { cwd: placeOfWork(record).cwd, env, timeout: 30_000 }, (error, _, why) => (error ? fail(new Error(why.trim() || error.message)) : done())));
     const now = readLead(id);
     if (now && this.running(now)) this.hold(id, rerunning(nodes));
@@ -284,6 +295,18 @@ export class Leads {
     const later = [...record.later ?? [], said];
     if (this.running(record) || this.reached(record)) saveLead({ ...record, later });
     else await this.tell(record, later);
+  }
+
+  /** 차례를 마치고도, 켜 둔 셸(개발 서버 등)이 남아 끝나지 않는 리드를 끝낸다. 그래야 끝난 일로 보이고 더 시킬 수 있다. */
+  async sweep(): Promise<void> {
+    for (const work of listWorks(WORKS_MAX)) {
+      const record = readLead(work.id, work);
+      if (!record?.process || !isAlive(record.process) || changedAt(eventsOf(work.id)) > Date.now() - LEFT_ON_MS) continue;
+      const log = this.log(record).whole();
+      // 서브에이전트가 끝나면 다시 말하기 시작하므로, 마지막으로 한 것이 차례를 마친 것이어야 한다.
+      const over = log.entries.findLast(({ kind }) => kind === "said" || kind === "did" || kind === "ended")?.kind === "ended";
+      if (over && !log.last("behind")?.agents && !toolAsks(work).length) await endGroup(record.process.pid, LEAD_GRACE_MS);
+    }
   }
 
   /** 차례가 끝난 리드에게 적어 둔 말을 보낸다. 사용자가 멈췄거나 죽은 리드와 비용 상한에 닿은 리드는 사용자가 다시 시킬 때까지 깨우지 않는다. */
@@ -350,9 +373,11 @@ export class Leads {
     });
   }
 
-  /** 리드와, 이 일의 그래프를 만지는 msh에 줄 환경. */
-  private envOf(record: Record_, env: Env): Env {
-    return { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: placeOfWork(record).graph, MSHR_STATE_DIR: stateHome(), MSHR_DESKTOP: "1", MSHR_WEB: record.web ? "1" : "", MSHR_LANGUAGE: locale ?? "en" };
+  private hooks = (env: Env) => toolHooks(hookCommand([process.execPath, resolve(this.starter), "--ask-tool"]), env);
+
+  /** 리드와, 이 일의 그래프를 만지는 msh에 줄 환경. hooks: msh가 띄울 에이전트도 도구를 쓰기 전에 묻게 한다 (core의 launchOf). */
+  private envOf(record: Record_, env: Env, hooks: ToolHooks): Env {
+    return { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: placeOfWork(record).graph, MSHR_STATE_DIR: stateHome(), MSHR_DESKTOP: "1", MSHR_WEB: record.web ? "1" : "", MSHR_LANGUAGE: locale ?? "en", MSHR_WORK: record.id, MSHR_CLAUDE_HOOKS: hooks.claude ?? "", MSHR_CODEX_HOOKS: hooks.codex ?? "" };
   }
 
   /**
@@ -404,13 +429,16 @@ export class Leads {
         const brief = known ? unappliedBrief(project, context.dir, record.id) : briefOf(project, record.id);
         if (brief.length) prompt = `${prompt}\n\n## What this project shares\n\n${brief.join("\n")}`;
       }
-      const args = AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1), ...(context ? [context.dir] : [])], record.model, record.web, record.limit === undefined ? undefined : record.limit - this.log(record).whole().spent);
+      const hooks = await this.hooks(env);
+      const args = AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1), ...(context ? [context.dir] : [])], {
+        model: record.model, web: record.web, left: record.limit === undefined ? undefined : record.limit - this.log(record).whole().spent, hooks: hooks[record.agent],
+      });
       const [program, given] = isPending(this.log(record).whole().setup) ? [process.execPath, [this.starter, "--lead", record.id, record.agent, ...args]] : [record.agent, args];
       const child = spawn(program, given, {
         cwd,
         detached: true,
         stdio: ["pipe", log, log],
-        env: { ...this.envOf(record, env), ...AGENTS[record.agent].env },
+        env: { ...this.envOf(record, env, hooks), ...AGENTS[record.agent].env },
       });
       await new Promise<void>((done, fail) => child.once("spawn", done).once("error", fail));
       child.on("error", () => {});

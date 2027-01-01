@@ -10,6 +10,7 @@ import type { Phase } from "../../../../ui/app/phase.js";
 import { ago, detailOf, GROUPS, LOOK } from "../../../../ui/app/runs.js";
 import type { RunItem } from "../../../../ui/src/contract.js";
 import type { Lead } from "../../entities/lead/leads.js";
+import { toolName } from "../../entities/agent/tool-name.js";
 import { dollars } from "../../entities/work/cost.js";
 import { findersIn, keyOf, type Place } from "../../entities/work/place.js";
 import { haltOf, isBusy, stateOf, whereIs, type Halt } from "../../entities/work/state.js";
@@ -58,6 +59,7 @@ export interface Archive { count: number; works: Entry[]; open: boolean }
 export const archiveOf = (id: string) => `archive/${id}`;
 
 const HALTED: Record<Halt, { detail: (lead: Lead) => string; look: keyof typeof LOOK }> = {
+  tool: { detail: (lead) => say("Wants to use a tool: {service}", { service: toolName(lead.asking![0]!.tool).service }), look: "user" },
   review: { detail: () => say("Look over the plan, then start it"), look: "user" },
   draft: { detail: () => say("Read the new skill, then save it"), look: "user" },
   capped: { detail: (lead) => say("Reached the cost limit of {limit}", { limit: dollars(lead.limit!) }), look: "user" },
@@ -67,7 +69,7 @@ const HALTED: Record<Halt, { detail: (lead: Lead) => string; look: keyof typeof 
 /** 앱 밖에서 하는 일은 거기서 결과를 보므로 물음만 알린다. */
 function callOf(run: RunItem, halt: Halt | undefined, entry: Pick<Entry, "detail">, lead: Lead | undefined): Call | undefined {
   if (run.past) return undefined;
-  if (halt) return { id: halt, what: say(LOOK.user[2]), says: entry.detail };
+  if (halt) return { id: halt === "tool" ? `tool:${lead!.asking!.map(({ id }) => id).join()}` : halt, what: say(LOOK.user[2]), says: entry.detail };
   if (run.state === "user") return { id: `user:${run.detail ?? ""}`, what: say(LOOK.user[2]), says: entry.detail };
   if (!lead || (run.state !== "done" && run.state !== "failed")) return undefined;
   return { id: run.state, what: say(LOOK[run.state][2]), says: run.state === "done" && lead.said ? oneLine(lead.said) : entry.detail };

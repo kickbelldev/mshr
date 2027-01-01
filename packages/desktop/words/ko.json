@@ -512,7 +512,22 @@
     "Past runs": "그동안 한 작업",
     "Delete this schedule?": "이 예약을 지울까요?",
     "Edit schedule": "예약 고치기",
-    "Could not find these folders: {names}": "폴더를 찾지 못했어요: {names}"
+    "Could not find these folders: {names}": "폴더를 찾지 못했어요: {names}",
+    "Wants to use a tool: {service}": "{service} 도구를 쓰려고 해요",
+    "Let the agent use this tool?": "이 도구를 써도 될까요?",
+    "{n} more characters": "({n}자 더 있어요)",
+    "{n} more values are not shown": "{n}개는 보이지 않았어요",
+    "If you refuse, say why (optional)": "거절할 때 전할 말 (안 써도 돼요)",
+    "Keep allowing it": "계속 허락하기",
+    "Allow once": "한 번 허락",
+    "Always allow in this work": "이 작업에서 계속 허락",
+    "Other work asks again": "다른 작업에서는 다시 물어요",
+    "Always allow in this project": "이 프로젝트에서 계속 허락",
+    "You can take it back in the project settings": "프로젝트 설정에서 뺄 수 있어요",
+    "Refuse": "거절",
+    "Ask me again": "다음부터 다시 묻기",
+    "Tools it may always use": "계속 허락한 도구",
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "이 프로젝트의 작업은 이 도구를 묻지 않고 써요. 빼면 다음부터 다시 물어요."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "링크가 들었거나 너무 커서 mshr가 옮기지 않는 폴더예요: {dir}. 직접 옮기세요: {home}",
