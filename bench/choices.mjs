@@ -1,6 +1,6 @@
 /**
  * 고르기만 보는 일들(bench.mjs choose). wants: 나눠서 하면 이로운 일이면 "graph", 아니면 "alone".
- * 시간을 잰 과제(tasks/)의 답은 재서 안 것이고, 여기서 더한 것은 같은 잣대로 미리 정한 것이다.
+ * 시간을 잰 과제(tasks/, TIMED)의 답은 재서 안 것이다. formats는 나누는 쪽으로 정해 두었다가, 재 보니 느려서 바꿨다. 나머지는 같은 잣대로 정했다.
  * 더한 까닭: 설명을 한 과제의 말투에 맞추지 않게, 같은 일을 다르게 부탁한 것과 파일은 많지만 작은 일을 함께 본다.
  */
 import { spawnSync } from "node:child_process";
@@ -31,7 +31,7 @@ export const CHOICES = {
   "specs-ko": { wants: "graph", request: "specs/에 있는 명세대로 src/에 모듈을 전부 만들어 줘. 테스트도 같이 만들고, 다 통과하는지 확인해 줘.", files: six.files },
   guides: { wants: "graph", request: "We hand specs/ to people who don't program. For each specification write a guide, guides/<name>.md, of two or three pages: what it is for, every rule explained in plain words with a worked example, and the mistakes people are likely to make. Check every example against the specification before you finish.", files: six.files },
   pages: { wants: "graph", request: "Make a landing page for each product in products/, pages/<name>.html: self-contained HTML and CSS, with its own look that suits the product, the selling points, all the facts from its file, and questions people may ask before buying. They should work on a phone too.", files: shop },
-  formats: { wants: "graph", request: "src/load.mjs only reads JSON. Write parsers for CSV, INI and TOML, each in src/formats/<name>.mjs with a test file, covering quoting, comments, escapes and useful errors with line numbers. No packages. Then let load() pick one by the file's extension.", files: shop },
+  formats: { wants: "alone", request: "src/load.mjs only reads JSON. Write parsers for CSV, INI and TOML, each in src/formats/<name>.mjs with a test file, covering quoting, comments, escapes and useful errors with line numbers. No packages. Then let load() pick one by the file's extension.", files: shop },
   contracts: { wants: "alone", request: contracts.request, files: contracts.files },
   feature: { wants: "alone", request: feature.request, files: feature.files },
   legacy: { wants: "alone", request: legacy.request, files: legacy.files },
