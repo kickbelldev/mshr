@@ -26291,6 +26291,7 @@ function runsOf(events, graph, known = []) {
       return [];
     const nodes = map2.nodes.filter((n) => n.phase !== "removed");
     const asking = new Set((map2.messages ?? []).flatMap((m) => m.waitingOn?.kind === "user" && m.waits ? [m.waits] : []));
+    const handsOnly = nodes.some((n) => n.status === "claimed") && !nodes.some((n) => n.status === "running");
     return [{
       planId: id,
       graph: graph ?? "",
@@ -26299,6 +26300,7 @@ function runsOf(events, graph, known = []) {
       startedAt: map2.startedAt,
       updatedAt: events[end - 1].ts,
       state: map2.state,
+      ...handsOnly ? { handsOnly } : {},
       ...map2.detail ? { detail: map2.detail } : {},
       done: nodes.filter((n) => n.phase === "done").length,
       total: nodes.length,

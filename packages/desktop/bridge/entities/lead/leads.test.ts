@@ -9,6 +9,7 @@ import { Handover } from "../../features/handover/handover.js";
 import { Agents } from "../agent/installed.js";
 import { whereIs } from "../work/state.js";
 import { Leads, type Lead } from "./leads.js";
+import { WORTH_A_GRAPH } from "./prompts.js";
 
 /** 진짜와 같은 줄을 찍는 가짜 claude. 받은 것을 turn-N.json에 남기고, go-N 파일이 생길 때까지 차례를 끝내지 않는다. bill은 이 대화에 지금까지 든 비용. */
 const AGENT = `#!${process.execPath}
@@ -116,6 +117,9 @@ describe("Leads", () => {
     expect(prompt).toContain("쿠폰을 붙여 줘");
     expect(prompt).toContain(join(workDir(id), "graph.yaml"));
     expect(prompt).not.toContain("may span");
+    // 언제 그래프를 쓰는지는 스킬이 정한다.
+    expect(WORTH_A_GRAPH).toMatch(/^A graph saves time only[^]*holds:\n\n(- .+\n){2}- .+$/);
+    expect(prompt).toContain(`\n${WORTH_A_GRAPH}\n`);
     expect(argv).toContain("--session-id");
     expect(argv.slice(argv.indexOf("--add-dir"), argv.indexOf("--output-format"))).toEqual(["--add-dir", workDir(id)]);
     // 앱의 msh가 먼저 잡힌다.
@@ -802,11 +806,22 @@ describe("Leads", () => {
     expect(turn(1)).toMatchObject({ web: "", argv: expect.not.arrayContaining(["WebSearch"]), prompt: expect.not.stringContaining("gave no folder") });
   });
 
+  it("shows the lead a plan of one step that msh takes as it is", async () => {
+    await start();
+    const plan = /```yaml\n([^]*?)```/.exec(turn(1).prompt)![1]!;
+    writeFileSync(join(cwd, "plan.yaml"), plan);
+    const msh = (...args: string[]) => execFileSync(process.execPath, [fileURLToPath(new URL("../../../../cli/dist/index.js", import.meta.url)), "-C", cwd, ...args], { encoding: "utf8" });
+    expect(msh("plan", "plan.yaml", "--strict")).toContain("planned 2 nodes (1 run, 1 agent)");
+    msh("run");
+    msh("wait");
+    expect(msh("next", "work")).toMatch(/msh done work --claim \S+/);
+  });
+
   it("asks for a skill draft instead of a graph, and keeps to that in later turns", async () => {
     await leads.start({ folders: [cwd], agent: "claude", text: "배포하는 법", makes: "skill" });
     await begun(1);
     expect(turn(1).prompt).toContain("msh skills draft <name>");
-    expect(turn(1).prompt).not.toContain("Always plan a graph");
+    expect(turn(1).prompt).not.toContain("How to do it");
     finish(1);
     await settled("done");
     await leads.say(lead().id, "더 짧게");

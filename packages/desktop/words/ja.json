@@ -268,7 +268,6 @@
     "The skill is ready to read. No agent uses it until you save it.": "スキルが書けました。読んで保存するまで、どのエージェントも使いません。",
     "Stopped with an error": "エラーで停止しました",
     "Planning the work": "計画を立てています",
-    "Finished without a plan": "計画なしで終わりました",
     "Working on it": "作業しています",
     "Split into {n} tasks. Nothing has changed yet.": "{n} 件のタスクに分けました。まだ何も変更していません。",
     "You also changed {file} and {n} more in your folder, so nothing was applied.": "自分のフォルダでも {file} ほか {n} 件を変更していたため、何も反映しませんでした。",

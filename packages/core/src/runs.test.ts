@@ -26,8 +26,11 @@ describe("runsOf", () => {
     );
     expect(runsOf(events, "parser")).toEqual([
       { planId: id(1), graph: "parser", title: "Fix the parser", source: "mshr.yaml", startedAt: at(0), updatedAt: at(2), state: "failed", detail: "Test it: 3 failed", done: 0, total: 1, stages: [["failed"]], past: true },
-      { planId: id(3), graph: "parser", title: "Ship the parser", source: "mshr.yaml", startedAt: at(4), updatedAt: at(8), state: "working", detail: "Review it", done: 1, total: 2, stages: [["done"], ["working"]] },
+      { planId: id(3), graph: "parser", title: "Ship the parser", source: "mshr.yaml", startedAt: at(4), updatedAt: at(8), state: "working", handsOnly: true, detail: "Review it", done: 1, total: 2, stages: [["done"], ["working"]] },
     ]);
+    // 명령이 함께 돌고 있으면 에이전트가 쉬어도 일은 나아간다.
+    const both = log(plan(1, { build: { run: "build" }, review: { agent: "look" } }), { type: "start", id: "build", key: "k" }, { type: "ready", id: "review", key: "k" }, { type: "claim", id: "review", token: "t" });
+    expect(runsOf(both)[0]).not.toHaveProperty("handsOnly");
     const finished = [...events, ...log({ type: "finish", id: "review", key: "k", claim: "t", status: "succeeded", outputHash: "h", summary: "## Result\nNo regressions.\nDetails" })];
     expect(runsOf(finished)[1]).toMatchObject({ graph: "", state: "done", detail: "No regressions.", done: 2 });
   });
