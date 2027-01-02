@@ -1,7 +1,7 @@
 {
   "name": "mshr",
   "description": "Run multi-step work as a task graph with the msh CLI: parallel shell steps, content-hash caching, and agent steps handed back to you.",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "author": {
     "name": "kickbelldev"
   },
