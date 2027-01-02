@@ -74,7 +74,7 @@ export async function runOnce(cell, task, { place, model, effort, from = [] }) {
   if (ARMS[arm].mshr) spawnSync("msh", ["stop"], { cwd: dir, env, stdio: "ignore", timeout: 20_000 });
 
   const text = existsSync(join(out, "steps.jsonl")) ? readFileSync(join(out, "steps.jsonl"), "utf8") : "";
-  const usage = agent === "claude" ? claudeUsage(text) : codexUsage(text, codexThreads(dir, started - 1000));
+  const usage = agent === "claude" ? claudeUsage(text) : codexUsage(text, codexThreads(dir, started));
   const graph = ARMS[arm].mshr ? analyze(graphs, started, finished) : undefined;
   const checks = await task.grade(dir, rep);
   const passed = checks.filter((c) => c.ok).length;

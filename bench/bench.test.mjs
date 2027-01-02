@@ -8,7 +8,7 @@ import { analyze } from "./lib/analyze.mjs";
 import { layTools } from "./lib/arms.mjs";
 import { put } from "./lib/files.mjs";
 import { runOnce } from "./lib/run.mjs";
-import { claudeUsage, codexUsage } from "./lib/usage.mjs";
+import { claudeUsage, codexThreads, codexUsage } from "./lib/usage.mjs";
 import { TASKS } from "./tasks/index.mjs";
 
 const temp = () => mkdtempSync(join(tmpdir(), "bench-"));
@@ -61,6 +61,15 @@ it("reads the last total of claude, subagents included", () => {
 it("adds up the threads of codex", () => {
   const thread = (source, ...totals) => [{ type: "session_meta", payload: { cwd: "/x", source } }, ...totals.map((n) => ({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: n, cached_input_tokens: n / 2, output_tokens: 1 } } } }))];
   expect(codexUsage(lines({ type: "turn.completed" }), [thread("exec", 10, 60), thread({ subagent: {} }, 20)])).toMatchObject({ finished: true, tokens: { input: 40, cached: 40, output: 2 }, leadTurns: 2, workerTurns: 1, leadShare: 0.75, subagents: 1 });
+});
+
+it("leaves out the session that was cut off just before in the same folder", () => {
+  const home = temp();
+  const thread = (name, time, cwd = "/x") => put(home, { [`sessions/2027/01/02/rollout-${name}.jsonl`]: lines({ timestamp: time, type: "session_meta", payload: { cwd, name } }) });
+  thread("first", "2027-01-02T00:00:00.000Z");
+  thread("second", "2027-01-02T00:05:00.100Z");
+  thread("other", "2027-01-02T00:05:00.100Z", "/y");
+  expect(codexThreads("/x", Date.parse("2027-01-02T00:05:00.000Z"), home).map(([meta]) => meta.payload.name)).toEqual(["second"]);
 });
 
 /** 진짜 모델 대신 정답을 옮겨 적는 claude. mshr 방식일 때는 진짜 msh로 그래프를 돌린다. */

@@ -47,14 +47,15 @@ export function claudeUsage(text) {
   };
 }
 
-/** 그 폴더에서 일한 Codex의 대화들(서브에이전트는 따로 남는다). since: 이 시각(ms) 뒤에 쓴 파일만 본다. */
+/** 그 폴더에서 일한 Codex의 대화들(서브에이전트는 따로 남는다). since: 이 시각(ms) 뒤에 시작한 것만. 끊긴 첫 대화는 같은 폴더에서 바로 앞에 끝나므로, 파일을 쓴 시각이 아니라 시작한 시각으로 가른다. */
 export function codexThreads(dir, since, home = process.env.CODEX_HOME || join(homedir(), ".codex")) {
   const root = join(home, "sessions");
   if (!existsSync(root)) return [];
   return readdirSync(root, { recursive: true }).filter((f) => /rollout-.*\.jsonl$/.test(f)).map((f) => join(root, f))
     .filter((path) => statSync(path).mtimeMs >= since)
     .map((path) => linesOf(readFileSync(path, "utf8")))
-    .filter((lines) => lines.find((l) => l.type === "session_meta")?.payload?.cwd === dir);
+    .filter((lines) => lines.find((l) => l.type === "session_meta")?.payload?.cwd === dir)
+    .filter((lines) => Date.parse(lines.find((l) => l.type === "session_meta").timestamp) >= since);
 }
 
 /**
