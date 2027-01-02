@@ -5,24 +5,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const plain = (value) => JSON.parse(JSON.stringify(value)); // -0과 0, 없는 값과 undefined를 가르지 않는다
-const eq = (a, b) => assert.deepEqual(plain(a), plain(b));
+export const eq = (a, b) => assert.deepEqual(plain(a), plain(b));
 const newFile = () => join(mkdtempSync(join(tmpdir(), "orders-")), "data.json");
 const readData = (file) => JSON.parse(readFileSync(file, "utf8"));
-const shop = (run, ...commands) => {
+export const shop = (run, ...commands) => {
   const file = newFile();
   for (const c of commands) run([file, ...c.split(" ")]);
   return { file, run: (c) => run([file, ...c.split(" ")]), data: () => readData(file) };
 };
 /** 틀린 명령은 그 말로 거절하고 파일을 그대로 둔다. */
-const refuses = (s, command, message) => {
+export const refuses = (s, command, message) => {
   const before = existsSync(s.file) ? readFileSync(s.file, "utf8") : undefined;
   assert.throws(() => s.run(command), (e) => message === undefined || e.message.includes(message), command);
   assert.equal(existsSync(s.file) ? readFileSync(s.file, "utf8") : undefined, before, `${command} changed the file`);
 };
-const row = (left, right) => left + right.padStart(44 - left.length);
-const rule = "-".repeat(44);
-const pick = (t) => t.lines.map((l) => [l.discount, l.coupon, l.net, l.tax]);
-const line = (sku, quantity, discount) => ({ sku, quantity, ...(discount ? { discount } : {}) });
+export const row = (left, right) => left + right.padStart(44 - left.length);
+export const rule = "-".repeat(44);
+export const pick = (t) => t.lines.map((l) => [l.discount, l.coupon, l.net, l.tax]);
+export const line = (sku, quantity, discount) => ({ sku, quantity, ...(discount ? { discount } : {}) });
 
 export const before = {
   "prints old orders as before": ({ run }) => {

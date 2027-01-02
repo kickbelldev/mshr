@@ -40,20 +40,22 @@ export function claudeUsage(text) {
     leadShare: sum(who.lead) / ((sum(who.lead) + sum(who.workers)) || 1),
     subagents: events.filter((e) => e.type === "assistant").flatMap((e) => e.message.content ?? []).filter((c) => c.type === "tool_use" && /^(Agent|Task)$/.test(c.name)).length,
     refused: results.flatMap((r) => r.permission_denials ?? []).map((d) => String(d.tool_input?.command ?? d.tool_name).slice(0, 120)),
+    readSkill: events.filter((e) => e.type === "assistant" && !e.parent_tool_use_id).flatMap((e) => e.message.content ?? []).some((c) => c.type === "tool_use" && c.name === "Skill" && /task-graph/.test(JSON.stringify(c.input))),
     sawMshr: !!init && [...(init.plugins ?? []).map((p) => p.name), ...(init.skills ?? [])].some((n) => /mshr|task-graph/.test(n)),
     /** 이 방식에서 보인 플러그인과 스킬. 두 방식의 차이가 mshr뿐인지 나중에 확인한다. */
     saw: init ? { model: init.model, version: init.claude_code_version, plugins: (init.plugins ?? []).map((p) => p.name), skills: init.skills ?? [], mcp: (init.mcp_servers ?? []).map((m) => m.name) } : undefined,
   };
 }
 
-/** 그 폴더에서 일한 Codex의 대화들(서브에이전트는 따로 남는다). since: 이 시각(ms) 뒤에 쓴 파일만 본다. */
+/** 그 폴더에서 일한 Codex의 대화들(서브에이전트는 따로 남는다). since: 이 시각(ms) 뒤에 시작한 것만. 끊긴 첫 대화는 같은 폴더에서 바로 앞에 끝나므로, 파일을 쓴 시각이 아니라 시작한 시각으로 가른다. */
 export function codexThreads(dir, since, home = process.env.CODEX_HOME || join(homedir(), ".codex")) {
   const root = join(home, "sessions");
   if (!existsSync(root)) return [];
   return readdirSync(root, { recursive: true }).filter((f) => /rollout-.*\.jsonl$/.test(f)).map((f) => join(root, f))
     .filter((path) => statSync(path).mtimeMs >= since)
     .map((path) => linesOf(readFileSync(path, "utf8")))
-    .filter((lines) => lines.find((l) => l.type === "session_meta")?.payload?.cwd === dir);
+    .filter((lines) => lines.find((l) => l.type === "session_meta")?.payload?.cwd === dir)
+    .filter((lines) => Date.parse(lines.find((l) => l.type === "session_meta").timestamp) >= since);
 }
 
 /**
@@ -82,6 +84,7 @@ export function codexUsage(text, threads) {
     leadShare: read(lead) / (read(counts) || 1),
     subagents: counts.length - lead.length,
     refused: events.filter((e) => e.item?.status === "declined").map((e) => String(e.item.command ?? e.item.type).slice(0, 120)),
+    readSkill: events.some((e) => e.item?.type === "command_execution" && /(run-task-graph|skills\/\*+)\/SKILL\.md/.test(e.item.command)),
     sawMshr: threads.some((lines) => lines.some((l) => /run-task-graph/.test(JSON.stringify(l.payload ?? "")))),
   };
 }
