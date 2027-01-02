@@ -111,7 +111,7 @@ export function analyze(graphs, start, end) {
     wrapUp: round(wall - last),
     longestChain: round(longestChain(nodes, took)),
     /** 이번에 다시 하지 않고 전의 결과를 그대로 쓴 작업. */
-    reused: [...nodes.values()].filter((n) => n.status === "succeeded" && !work.some((s) => s.id === n.id)).length,
+    reused: [...nodes.values()].filter((n) => (n.status === "succeeded" || n.status === "cached") && !work.some((s) => s.id === n.id)).length,
     agentRuns: agents.length,
     agentSeconds: round(sum(agents)),
     failedChecks: work.filter((s) => s.kind === "run" && s.status === "failed").length,
