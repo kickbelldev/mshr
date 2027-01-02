@@ -41,7 +41,7 @@ mshr fits work where steps depend on each other, several agents share the job, o
 
 ## Install
 
-You need Node.js 24 or later (check with `node --version`). Automated tests run on macOS and Linux; Windows is untested. msh has no account or API key of its own. The agent you already use does the agent steps, and they count toward your usage there.
+You need Node.js 24 or later (check with `node --version`). Automated tests run on Linux, and on a Mac before each release; Windows is untested. msh has no account or API key of its own. The agent you already use does the agent steps, and they count toward your usage there.
 
 The plugins include both msh and the instructions that teach the agent to use it.
 

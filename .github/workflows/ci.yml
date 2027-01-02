@@ -8,19 +8,14 @@ on:
 
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS는 배포할 때(v* 태그)만 돌린다.
-        os: ${{ fromJSON(github.ref_type == 'tag' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
-        node: [24]
+    # macOS는 CI에서 돌리지 않는다. 배포하기 전에 Mac에서 직접 돌린다(docs/releasing.md).
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright-core install --with-deps --only-shell chromium
@@ -29,11 +24,7 @@ jobs:
 
   # 데스크톱 앱의 창(Rust). Node 쪽(bridge/)은 위의 test가 본다.
   desktop:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(github.ref_type == 'tag' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: packages/desktop
@@ -42,8 +33,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/desktop
