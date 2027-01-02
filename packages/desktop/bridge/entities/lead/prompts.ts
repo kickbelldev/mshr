@@ -23,10 +23,15 @@ ${text.trim()}
 A skill is a folder with a SKILL.md that tells an agent how to do one kind of work. Write one that does what the user asked.
 ${SKILL_RULES}`;
 
+/** Claude에게는 msh만 미리 허락한다 (agents.ts). 모르면 테스트를 여러 번 돌려 보다 거절당하고서야 계획의 확인으로 넘어간다. */
+const CLAUDE_SHELL = `- Your shell runs msh and commands that only read. It refuses the rest (tests, scripts, installs, writing files), for you and your subagents, unless the user has allowed them. Do not try them. Edit files with your file tools, and let \`run\` nodes of the plan do the tests. Tell your subagents this too.
+`;
+
 /** Codex는 차례를 마치면 서브에이전트까지 함께 끝난다. Claude는 서브에이전트가 끝나면 다음 차례를 시작한다. */
 const appOnly = ({ agent }: Pick<Record_, "agent">) => `- The user sees only the app, not this conversation. Ask through msh (msh ask, approve nodes). If nothing can continue until the user answers, end your turn: the app starts you again with the answer.
+- The app is the run map. Do not call mshr_map or another tool of an mshr plugin, even where the skill says to: use msh in the shell.
 - The user may have connected tools (MCP) such as mail or an issue tracker. Before one of them changes anything, the app asks the user, and the call returns once they answer, which can take hours. Call it once and wait. If they say no, do not reach the same end another way.
-- ${agent === "claude" ? "When `msh wait` says that a subagent waits for the user's OK and nothing else can go on, end your turn: you start again when that subagent is done." : "While a subagent waits for the user's OK, keep running `msh wait`. If you end your turn, that subagent ends too."}
+${agent === "claude" ? CLAUDE_SHELL : ""}- ${agent === "claude" ? "When `msh wait` says that a subagent waits for the user's OK and nothing else can go on, end your turn: you start again when that subagent is done." : "While a subagent waits for the user's OK, keep running `msh wait`. If you end your turn, that subagent ends too."}
 `;
 
 /** 앱 밖에서 하던 일을 이어받을 때. 무엇을 할지는 사용자의 말(followUp)이 뒤에 붙는다. */

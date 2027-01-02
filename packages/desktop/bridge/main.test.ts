@@ -209,14 +209,15 @@ if (process.argv.includes("--input-format")) process.exit(0);
 const { execFileSync } = require("node:child_process"), { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
 readFileSync(0);
 const settings = JSON.parse(process.argv[process.argv.indexOf("--settings") + 1]), { command } = settings.hooks.PermissionRequest[0].hooks[0];
-const use = (to) => {
-  const said = execFileSync("/bin/sh", ["-c", command], { input: JSON.stringify({ tool_name: "mcp__mail__send", tool_input: { to } }), encoding: "utf8" });
+const use = (to, tool_name = "mcp__mail__send") => {
+  const said = execFileSync("/bin/sh", ["-c", command], { input: JSON.stringify({ tool_name, tool_input: { to } }), encoding: "utf8" });
   appendFileSync("answers", JSON.stringify([to, JSON.parse(said).hookSpecificOutput.decision]) + "\\n");
 };
 const say = (event) => console.log(JSON.stringify({ session_id: "s", ...event }));
 say({ type: "system", subtype: "init" });
 if (process.env.MSHR_NODE) use("node");
 else {
+  for (const server of ["plugin_mshr_mshr", "mshr"]) use("map", "mcp__" + server + "__mshr_map");
   use("lead");
   writeFileSync("plan.yaml", "version: 1\\nnodes:\\n  mail: { title: Mail, agent: send it, runner: claude }\\n");
   for (const args of [["plan", "plan.yaml"], ["run"]]) execFileSync("msh", args);
@@ -230,13 +231,15 @@ say({ type: "result", is_error: false, result: "done" });
   const scene = () => window.heard.findLast((one) => one.scene)?.scene;
   const answers = () => readFileSync(join(home, "shop", "answers"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   await vi.waitFor(() => expect(scene()?.request.asks).toMatchObject([{ kind: "tool", tool: { service: "Mail", name: "send", given: [{ name: "to", value: "lead" }], lasting: false } }]), 10_000);
+  // mshr 플러그인의 지도는 묻지 않고 돌려보낸다. 물으면 답할 때까지 리드가 멈춘다.
+  expect(answers()).toEqual(Array(2).fill(["map", { behavior: "deny", message: expect.stringContaining("already shows the user the run map") }]));
   // 왼쪽 목록은 지도와 따로 온다.
   await vi.waitFor(() => expect(window.heard.findLast((one) => one.desk)!.desk.groups[0]).toMatchObject({ title: "Needs you", works: [{ detail: "Wants to use a tool: Mail" }] }), 5000);
   window.say({ do: "permit", key: scene().request.asks[0].key, as: "no", text: "Only draft it" });
-  await vi.waitFor(() => expect(answers()).toEqual([["lead", { behavior: "deny", message: expect.stringContaining("wrote: Only draft it") }]]), 5000);
+  await vi.waitFor(() => expect(answers().slice(2)).toEqual([["lead", { behavior: "deny", message: expect.stringContaining("wrote: Only draft it") }]]), 5000);
   await vi.waitFor(() => expect(scene()?.map?.asks).toMatchObject([{ kind: "tool", id: "mail", tool: { given: [{ name: "to", value: "node" }] } }]), 10_000);
   window.say({ do: "permit", key: scene().map.asks[0].key, as: "work", text: "" });
-  await vi.waitFor(() => expect(answers()[1]).toEqual(["node", { behavior: "allow" }]), 5000);
+  await vi.waitFor(() => expect(answers()[3]).toEqual(["node", { behavior: "allow" }]), 5000);
   await vi.waitFor(() => expect(scene().map.asks).toEqual([]), 5000);
 }, 40_000);
 

@@ -121,6 +121,9 @@ describe("Leads", () => {
     expect(WORTH_A_GRAPH).toMatch(/^A graph saves time only[^]*holds:\n\n(- .+(\n|$)){2,}/);
     expect(WORTH_A_GRAPH).not.toMatch(/Otherwise do the work directly|^#/m);
     expect(prompt).toContain(`\n${WORTH_A_GRAPH}\n`);
+    // 앱이 지도이고, Claude의 셸은 msh만 돌린다.
+    expect(prompt).toContain("Do not call mshr_map");
+    expect(prompt).toContain("Your shell runs msh");
     expect(argv).toContain("--session-id");
     expect(argv.slice(argv.indexOf("--add-dir"), argv.indexOf("--output-format"))).toEqual(["--add-dir", workDir(id)]);
     // 앱의 msh가 먼저 잡힌다.
