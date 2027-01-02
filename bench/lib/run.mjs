@@ -16,7 +16,7 @@ const git = (dir, ...args) => spawnSync("git", ["-c", "user.name=bench", "-c", "
 export const startOf = (cell, task, places) => places.map((at) => join(at, nameOf({ ...cell, task: task.after }), "folder")).find((at) => existsSync(at));
 
 /** 에이전트를 한 번 부른다. cut: 이 폴더가 이렇게 되면 갑자기 끊는다. */
-async function session({ agent, arm, model, effort, place, dir, env, prompt, minutes, log, cut }) {
+export async function session({ agent, arm, model, effort, place, dir, env, prompt, minutes, log, cut }) {
   const started = Date.now();
   const ended = await new Promise((done) => {
     const child = spawn(agent, AGENTS[agent].args({ arm, model, effort, place, dir }), { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
@@ -43,15 +43,26 @@ async function session({ agent, arm, model, effort, place, dir, env, prompt, min
   return { started, finished: Date.now(), ...ended };
 }
 
+/** 일할 빈 폴더. 이름이 무엇을 견주는지 에이전트에게 알려 주지 않게 한다. */
+export function makeFolder(place) {
+  const made = join(place.work, `job-${process.pid}-${Date.now().toString(36)}`);
+  mkdirSync(made, { recursive: true });
+  return realpathSync(made);
+}
+
+/** 지금 있는 것을 모두 커밋한다. */
+export function commit(dir) {
+  git(dir, "init", "-q");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "start");
+}
+
 export async function runOnce(cell, task, { place, model, effort, from = [] }) {
   const { agent, arm, rep } = cell;
   const name = nameOf(cell);
   const start = task.after && startOf(cell, task, [place.results, ...from]);
   if (task.after && !start) throw new Error(`${name} goes on from ${task.after}, which has no result`);
-  // 폴더 이름이 무엇을 견주는지 에이전트에게 알려 주지 않게 한다.
-  const made = join(place.work, `job-${process.pid}-${Date.now().toString(36)}`);
-  mkdirSync(made, { recursive: true });
-  const dir = realpathSync(made);
+  const dir = makeFolder(place);
   const out = join(place.results, name);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
@@ -59,9 +70,7 @@ export async function runOnce(cell, task, { place, model, effort, from = [] }) {
   if (start) cpSync(start, dir, { recursive: true });
   else put(dir, task.files(rep));
   setUp(place, dir, arm, agent);
-  git(dir, "init", "-q");
-  git(dir, "add", "-A");
-  git(dir, "commit", "-qm", "start");
+  commit(dir);
   if (start) put(dir, task.files(rep));
 
   const env = envOf(place, arm);

@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { analyze } from "./lib/analyze.mjs";
 import { layTools } from "./lib/arms.mjs";
+import { choose, describe as describeSkill } from "./lib/choose.mjs";
 import { put } from "./lib/files.mjs";
 import { report } from "./lib/report.mjs";
 import { runOnce } from "./lib/run.mjs";
@@ -166,3 +167,20 @@ it("counts the time before the cut in the time of an interrupted piece of work",
   const r = { agent: "claude", model: "m", task: "t", arm: "solo", rep: 1, seconds: 60, before: { seconds: 70, cut: true }, usd: 1, tokens: {}, score: 1, perfect: true, missed: [] };
   expect(report([r], { t: { title: "일" } }, { solo: { title: "그냥" } })).toContain("| 일 | 그냥 | 1 | 2분 10초 |");
 });
+
+it("stops as soon as the agent has chosen, and lets another description be tried", async () => {
+  const at = place("claude", `import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const skill = readFileSync(join(process.argv[process.argv.indexOf("--plugin-dir") + 1], "skills/run-task-graph/SKILL.md"), "utf8");
+execFileSync("msh", ["context"]); execFileSync("msh", ["skills"]);
+if (/^description: "Split \\\\"big\\\\" work"$/m.test(skill)) {
+  console.log(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Skill", input: { skill: "mshr:run-task-graph" } }] } }));
+  writeFileSync("mshr.yaml", "");
+} else writeFileSync("b.txt", "b");
+setInterval(() => {}, 1000);`);
+  const ask = (rep) => choose({ agent: "claude", name: "t", rep, choice: { wants: "graph", request: "go", files: () => ({ "a.txt": "a" }) } }, { place: at, model: "fake" });
+  expect(await ask(1)).toMatchObject({ read: false, chose: "alone" });
+  describeSkill(at, 'Split "big"\n work\n');
+  expect(await ask(2)).toMatchObject({ read: true, chose: "graph" });
+}, 20_000);
