@@ -7,7 +7,7 @@ description: Use before starting work that falls into two or more separate parts
 
 A graph saves time only when agents work at the same time. Every agent step costs a start of about half a minute and reads its files anew, so steps that merely follow one another are slower and cost more than one agent doing them. Use a graph when at least one of these holds:
 
-- Two or more parts, each more than a minute of work, can be done side by side.
+- Two or more parts of several minutes each can be done side by side, or three or more parts that each mean writing something whole, such as a module with its tests, a document or a page. Judge by what has to be written, not by how short the request or the specifications are: six modules with tests, each from a one-page specification, took one agent more than five minutes, and six agents about two and a half.
 - There are three or more independent checks, or getting it right will likely take several rounds of fixing and checking. One test run after a small fix is not a reason.
 - The user has to approve something on the way, or the work must survive this conversation or be handed over.
 
