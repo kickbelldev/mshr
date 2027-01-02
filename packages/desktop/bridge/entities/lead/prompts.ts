@@ -40,8 +40,11 @@ ${joined === "taken" ? `- The user says the earlier agent no longer works on thi
 ` : `- Leave a step alone if someone still holds it (claimed or running). If the graph changes in ways you did not cause, another agent is still leading it: stop and tell the user.
 `}${appOnly({ agent })}`;
 
-/** 언제 그래프를 쓰는가. 기준은 스킬의 첫 목록에만 있고, 여기서는 그대로 옮긴다. */
-export const WORTH_A_GRAPH = /^# .*\n+([^]*?\n(?:- .*\n)+)/m.exec(guide)![1]!.trim();
+/**
+ * 언제 그래프를 쓰는가. 기준은 스킬의 첫머리에만 있고, 여기서는 제목부터 직접 하라는 말 앞까지를 그대로 옮긴다.
+ * 리드는 스킬을 열기 전에 고르므로, 목록 뒤에 붙은 설명도 여기 있어야 읽는다.
+ */
+export const WORTH_A_GRAPH = /^# .*\n+([^]*?)\n+Otherwise do the work directly\./m.exec(guide)![1]!;
 
 /**
  * 일의 크기에 맞는 길. 혼자 할 일도 한 단계짜리 계획으로 적게 한다: 지도의 카드, 확인, 바로 반영, 다시 돌리기가 그래프로 하는 일과 똑같이 된다.
@@ -57,7 +60,7 @@ Pick one of three ways by what the request needs.
 
 ${WORTH_A_GRAPH}
 
-If none of these holds, it is the second way, even if the change touches several files.
+If none of the points in that list holds, it is the second way, even if the change touches several files.
 
 ### A plan of one step
 
