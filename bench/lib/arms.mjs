@@ -58,11 +58,11 @@ const sandbox = (place) => ({ enabled: true, failIfUnavailable: true, autoAllowB
 
 export const AGENTS = {
   claude: {
-    /** 사용자 설정(플러그인, 스킬, CLAUDE.md, 훅)과 연결된 도구를 읽지 않는다. 그래서 방식의 차이가 mshr 하나다. */
+    /** 사용자 설정(플러그인, 스킬, CLAUDE.md, 훅)과 연결된 도구를 읽지 않는다. 그래서 방식의 차이가 mshr 하나다. mshr 플러그인의 훅은 돈다. */
     args: ({ arm, model, effort, place }) => [
       // 비용 상한(--max-budget-usd)은 쓰지 않는다: 남은 돈을 차례마다 모델에게 알려 일하는 방식이 달라진다.
       "-p", "--model", model, ...(effort ? ["--effort", effort] : []),
-      "--setting-sources", "project", "--strict-mcp-config", "--settings", JSON.stringify({ disableAllHooks: true, sandbox: sandbox(place) }),
+      "--setting-sources", "project", "--strict-mcp-config", "--settings", JSON.stringify({ sandbox: sandbox(place) }),
       ...(ARMS[arm].mshr ? ["--plugin-dir", join(place.tools, "plugin")] : []),
       "--permission-mode", "acceptEdits", "--allowedTools", "Bash", "--add-dir", place.temp,
       "--output-format", "stream-json", "--verbose",
