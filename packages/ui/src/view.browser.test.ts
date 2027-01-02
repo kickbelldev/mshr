@@ -681,9 +681,15 @@ describe("map view in a browser", () => {
       const next = { ...fan, nodes: [...fan.nodes.slice(0, 3), node("mid", ["c"], { status: "pending" }), node("d", ["b", "mid"], { status: "pending" })] };
       const shapes = await page.evaluate(async (data) => {
         const line = () => document.querySelector('[data-edge="b>d"]')!.getAttribute("d")!;
+        // 시계를 한 장면에 16ms씩만 넘긴다. 진짜 시계면 느린 컴퓨터가 한 번 멈춘 사이에 움직임이 다 지나가 버린다
+        let now = performance.now();
+        performance.now = () => now;
         (window as never as { view: { update(data: unknown): void } }).view.update(data);
         const seen = [line()];
-        for (const until = performance.now() + 600; performance.now() < until; seen.push(line())) await new Promise(requestAnimationFrame);
+        for (let frame = 0; frame < 40; frame++, seen.push(line())) {
+          now += 16;
+          await new Promise(requestAnimationFrame);
+        }
         return seen;
       }, next);
       // 움직이는 동안은 점을 이어 그린다. 점 사이가 멀면 도는 곳이 각져 보인다
