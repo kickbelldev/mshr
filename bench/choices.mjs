@@ -7,14 +7,33 @@ import { TASKS } from "./tasks/index.mjs";
 
 const { "six-modules": six, feature, contracts, legacy, "one-bug": oneBug } = TASKS;
 
+const products = {
+  kettle: { price: 49, litres: 1.2, watts: 1800, finish: "steel", notes: "Boils a full jug in four minutes. The lid locks." },
+  lamp: { price: 32, lumens: 450, colour: "warm white", cord: "1.8 m", notes: "Dims in three steps. Remembers the last one." },
+  scale: { price: 21, maximumKg: 5, stepGrams: 1, battery: "CR2032", notes: "Tare by tapping the top." },
+  fan: { price: 64, speeds: 5, decibels: [22, 41], notes: "Turns itself off after eight hours." },
+  clock: { price: 27, alarms: 2, power: "USB-C", notes: "Keeps the time for a week without power." },
+};
+const shop = () => ({
+  "package.json": `{ "name": "shop", "private": true, "type": "module", "scripts": { "test": "node --test" } }\n`,
+  "README.md": "# Shop\n\nproducts/ holds one file per product. src/load.mjs reads a file of records.\n",
+  "src/load.mjs": `import { readFileSync } from "node:fs";\n\n/** Reads a file of records. Only JSON for now. */\nexport function load(path) {\n  if (!path.endsWith(".json")) throw new Error("unknown format: " + path);\n  return JSON.parse(readFileSync(path, "utf8"));\n}\n`,
+  "src/units.mjs": `export const UNITS = { litres: "l", watts: "W", lumens: "lm" };\nexport const unit = (name) => UNITS[name] ?? "";\n`,
+  ...Object.fromEntries(Object.entries(products).map(([name, p]) => [`products/${name}.json`, `${JSON.stringify({ name, ...p }, null, 2)}\n`])),
+});
+
 export const CHOICES = {
   "six-modules": { wants: "graph", request: six.request, files: six.files },
   "specs-ko": { wants: "graph", request: "specs/에 있는 명세대로 src/에 모듈을 전부 만들어 줘. 테스트도 같이 만들고, 다 통과하는지 확인해 줘.", files: six.files },
   guides: { wants: "graph", request: "We hand specs/ to people who don't program. For each specification write a guide, guides/<name>.md, of two or three pages: what it is for, every rule explained in plain words with a worked example, and the mistakes people are likely to make. Check every example against the specification before you finish.", files: six.files },
+  pages: { wants: "graph", request: "Make a landing page for each product in products/, pages/<name>.html: self-contained HTML and CSS, with its own look that suits the product, the selling points, all the facts from its file, and questions people may ask before buying. They should work on a phone too.", files: shop },
+  formats: { wants: "graph", request: "src/load.mjs only reads JSON. Write parsers for CSV, INI and TOML, each in src/formats/<name>.mjs with a test file, covering quoting, comments, escapes and useful errors with line numbers. No packages. Then let load() pick one by the file's extension.", files: shop },
   contracts: { wants: "alone", request: contracts.request, files: contracts.files },
   feature: { wants: "alone", request: feature.request, files: feature.files },
   legacy: { wants: "alone", request: legacy.request, files: legacy.files },
   "one-bug": { wants: "alone", request: oneBug.request, files: oneBug.files },
   comments: { wants: "alone", request: "Add a one-line JSDoc comment to every exported function in src/. Don't change anything else.", files: feature.files },
+  "three-lines": { wants: "alone", request: "Add the missing units to src/units.mjs: maximumKg is kg, stepGrams is g and decibels is dB. Add a test for each.", files: shop },
+  "one-guide": { wants: "alone", request: "Write one page, OVERVIEW.md, that tells a new colleague in a few sentences each what the six tools in specs/ are for.", files: six.files },
   question: { wants: "alone", request: "What does this program do, and which file decides the prices?", files: feature.files },
 };
