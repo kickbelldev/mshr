@@ -17,6 +17,8 @@ export interface RunSummary {
   /** 마지막 기록 시각. */
   updatedAt: string;
   state: RunState;
+  /** 도는 작업이 모두 에이전트가 맡아 간 것(claimed)이다. 그 에이전트가 쉬고 있으면 아무도 이어 하지 않는다. */
+  handsOnly?: true;
   /** 상태를 설명하는 글: 사용자에게 물은 말, 도는 작업, 실패한 작업과 이유, 마지막 결과. */
   detail?: string;
   /** 끝난 작업 수와 전체 작업 수 (지운 작업은 뺀다). */
@@ -50,6 +52,7 @@ export function runsOf(events: TimedEvent[], graph?: string, known: readonly Run
     const nodes = map.nodes.filter((n) => n.phase !== "removed");
     // 사용자에게 묻고 멈춘 작업은 도는 중이 아니라 사용자를 기다린다.
     const asking = new Set((map.messages ?? []).flatMap((m) => (m.waitingOn?.kind === "user" && m.waits ? [m.waits] : [])));
+    const handsOnly = nodes.some((n) => n.status === "claimed") && !nodes.some((n) => n.status === "running");
     return [{
       planId: id,
       graph: graph ?? "",
@@ -58,6 +61,7 @@ export function runsOf(events: TimedEvent[], graph?: string, known: readonly Run
       startedAt: map.startedAt,
       updatedAt: events[end - 1]!.ts,
       state: map.state!,
+      ...(handsOnly ? { handsOnly } : {}),
       ...(map.detail ? { detail: map.detail } : {}),
       done: nodes.filter((n) => n.phase === "done").length,
       total: nodes.length,
