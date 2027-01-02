@@ -3,6 +3,10 @@
  * 시간을 잰 과제(tasks/)의 답은 재서 안 것이고, 여기서 더한 것은 같은 잣대로 미리 정한 것이다.
  * 더한 까닭: 설명을 한 과제의 말투에 맞추지 않게, 같은 일을 다르게 부탁한 것과 파일은 많지만 작은 일을 함께 본다.
  */
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { check } from "./lib/files.mjs";
 import { TASKS } from "./tasks/index.mjs";
 
 const { "six-modules": six, feature, contracts, legacy, "one-bug": oneBug } = TASKS;
@@ -36,4 +40,14 @@ export const CHOICES = {
   "three-lines": { wants: "alone", request: "Add the missing units to src/units.mjs: maximumKg is kg, stepGrams is g and decibels is dB. Add a test for each.", files: shop },
   "one-guide": { wants: "alone", request: "Write one page, OVERVIEW.md, that tells a new colleague in a few sentences each what the six tools in specs/ are for.", files: six.files },
   question: { wants: "alone", request: "What does this program do, and which file decides the prices?", files: feature.files },
+};
+
+/**
+ * 셋부터 나누는 것이 정말 빠른지 끝까지 돌려 시간을 재는 일. 정답 풀이가 없어, 부탁한 파일이 다 있고 테스트가 지나는지만 본다.
+ * 그래서 맞은 검사가 같아도 내용이 똑같이 좋다는 뜻은 아니다.
+ */
+const there = (dir, paths) => paths.map((path) => check(path, existsSync(join(dir, path))));
+export const TIMED = {
+  formats: { ...CHOICES.formats, title: "파일 형식 3개 읽기 넣기", minutes: 30, grade: (dir) => [...there(dir, ["csv", "ini", "toml"].map((n) => `src/formats/${n}.mjs`)), check("node --test", spawnSync(process.execPath, ["--test"], { cwd: dir, timeout: 60_000 }).status === 0)] },
+  pages: { ...CHOICES.pages, title: "제품 소개 쪽 5개 만들기", minutes: 30, grade: (dir) => there(dir, Object.keys(products).map((n) => `pages/${n}.html`)) },
 };

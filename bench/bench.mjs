@@ -12,12 +12,15 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { AGENTS, ARMS, layTools } from "./lib/arms.mjs";
-import { CHOICES } from "./choices.mjs";
+import { CHOICES, TIMED } from "./choices.mjs";
 import { choose, describe } from "./lib/choose.mjs";
 import { here } from "./lib/files.mjs";
 import { report, resultsIn } from "./lib/report.mjs";
 import { nameOf, runOnce, startOf } from "./lib/run.mjs";
-import { TASKS } from "./tasks/index.mjs";
+import { TASKS as GRADED } from "./tasks/index.mjs";
+
+/** --task를 주지 않으면 채점하는 과제만 돌린다. */
+const TASKS = { ...GRADED, ...TIMED };
 
 const { positionals: [command = "help"], values: o } = parseArgs({
   allowPositionals: true,
@@ -35,7 +38,7 @@ const which = (name) => { try { return execFileSync("/bin/sh", ["-c", `command -
 
 /** 방식의 순서를 차례마다 바꾼다: 그날의 느림이 한쪽에만 쌓이지 않게. 이어지는 일은 앞 일의 결과가 없으면 앞 일부터 돌린다. */
 function cells() {
-  const tasks = o.task?.split(",") ?? Object.keys(TASKS);
+  const tasks = o.task?.split(",") ?? Object.keys(GRADED);
   const arms = o.arm.split(",");
   for (const t of tasks) if (!TASKS[t]) die(`no such task: ${t} (${Object.keys(TASKS).join(", ")})`);
   for (const a of arms) if (!ARMS[a]) die(`no such arm: ${a} (${Object.keys(ARMS).join(", ")})`);
