@@ -77,4 +77,4 @@ The event logs in [runs](runs) were replayed to see what splitting cost and what
 - Splitting work that runs in sequence paid off when each part had its own check: in cloud-research2 the report was written again alone (39 s) and the comparison before it was kept.
 - The old hint to split a node that names three files or has a long instruction fired on five nodes in these graphs. All five made one result; the other files were ones to read, or a test that only passes together with the code. The hint now looks for parts that can be checked separately.
 - For cloud-research the hints now say to give each research node its own check with `fixes`. cloud-research2, written by hand after that run, has that shape and gets no hint about its split.
-- Not measured: whether one agent would do small pieces faster than several. No run did the same work both ways.
+- Whether one agent does small pieces faster than several was not measured here. It was later, and it does: see [dogfood-efficiency.md](dogfood-efficiency.md) (in Korean).

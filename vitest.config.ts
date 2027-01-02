@@ -10,7 +10,8 @@ export default defineConfig({
     testTimeout: 20_000,
     setupFiles: [fileURLToPath(new URL("./vitest.setup.ts", import.meta.url))],
     // examples의 테스트는 따라 해 보는 사람이 node --test로 돌리는 것이다: docs.test.ts가 대신 돌려 본다.
-    exclude: [...configDefaults.exclude, "examples/**"],
+    // bench의 과제에 든 테스트는 에이전트에게 주는 폴더의 것이다.
+    exclude: [...configDefaults.exclude, "examples/**", "bench/tasks/**"],
     // 테스트가 부르는 msh가 사용자의 최근 프로젝트 목록(~/.local/state/mshr)을 건드리지 않게 한다.
     env: { MSHR_STATE_DIR: mkdtempSync(join(tmpdir(), "mshr-state-")) },
   },

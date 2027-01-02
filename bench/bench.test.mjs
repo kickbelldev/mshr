@@ -1,0 +1,100 @@
+import { execFile, execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { promisify } from "node:util";
+import { describe, expect, it } from "vitest";
+import { analyze } from "./lib/analyze.mjs";
+import { put } from "./lib/files.mjs";
+import { claudeUsage, codexUsage } from "./lib/usage.mjs";
+import { TASKS } from "./tasks/index.mjs";
+
+const temp = () => mkdtempSync(join(tmpdir(), "bench-"));
+const lines = (...list) => list.map((l) => JSON.stringify(l)).join("\n");
+
+describe.each(Object.entries(TASKS))("%s", (_, task) => {
+  it("gives the reference every point and the untouched folder less", async () => {
+    for (const seed of [1, 2, 3]) {
+      const dir = temp();
+      put(dir, task.files(seed));
+      expect((await task.grade(dir, seed)).every((c) => c.ok)).toBe(false);
+      put(dir, task.reference(seed));
+      expect((await task.grade(dir, seed)).filter((c) => !c.ok)).toEqual([]);
+      if (task.kind === "code") break; // 씨앗에 따라 달라지지 않는다
+    }
+  });
+  it("makes the same work from the same seed", () => expect(task.files(2)).toEqual(task.files(2)));
+});
+
+it("splits the time of a graph run into working, waiting for the lead and waiting after a failure", () => {
+  const at = (s) => new Date(1_800_000_000_000 + s * 1000).toISOString();
+  const graph = { version: 1, nodes: { a: { agent: "a" }, b: { agent: "b" }, check: { run: "x", needs: ["a", "b"] } } };
+  const claim = (id, token, s) => ({ type: "claim", id, token, client: "claude-code", ts: at(s) });
+  const done = (id, token, s, status = "succeeded") => ({ type: "finish", id, claim: token, status, key: id, exitCode: 0, outputHash: `${id}${s}`, summary: id, ts: at(s) });
+  const events = [
+    { type: "plan", planId: "00000000-0000-0000-0000-000000000001", graph, ts: at(10) },
+    { type: "ready", id: "a", key: "a", ts: at(11) }, { type: "ready", id: "b", key: "b", ts: at(11) },
+    claim("a", "t1", 20), claim("b", "t2", 20), done("a", "t1", 30), done("b", "t2", 40),
+    { type: "start", id: "check", key: "check", ts: at(40) }, { type: "finish", id: "check", key: "check", status: "failed", exitCode: 1, outputHash: "x", summary: "no", ts: at(42) },
+    { type: "patch", ops: [{ op: "rerun", id: "a" }], graph, reset: ["a", "check"], force: ["a"], ts: at(50) },
+    { type: "ready", id: "a", key: "a", ts: at(50) }, claim("a", "t3", 55), done("a", "t3", 60),
+    { type: "start", id: "check", key: "check2", ts: at(60) }, { type: "finish", id: "check", key: "check2", status: "succeeded", exitCode: 0, outputHash: "y", summary: "ok", ts: at(61) },
+  ];
+  expect(analyze([events], 1_800_000_000_000, 1_800_000_070_000)).toMatchObject({
+    nodes: 3, agentNodes: 2, planning: 20, working: 28, waitingForLead: 5, waitingAfterFailure: 8, wrapUp: 9, agentRuns: 3, failedChecks: 1, reruns: 1, rerunSeconds: 5, unpromptedReruns: 0, longestChain: 23,
+  });
+});
+
+it("reads the last total of claude, subagents included", () => {
+  const message = (id, n, parent) => ({ type: "assistant", parent_tool_use_id: parent ?? null, message: { id, usage: { input_tokens: n }, content: [] } });
+  const result = (usd, more) => ({ type: "result", is_error: false, total_cost_usd: usd, modelUsage: { m: { inputTokens: usd * 10, outputTokens: 1, cacheReadInputTokens: 2, cacheCreationInputTokens: 3, costUSD: usd } }, permission_denials: [], ...more });
+  expect(claudeUsage(lines(message("1", 30), message("1", 30), message("2", 10, "call"), result(1), result(2)))).toMatchObject({ finished: true, usd: 2, tokens: { input: 23, cached: 2, output: 1 }, leadTurns: 1, workerTurns: 1, leadShare: 0.75 });
+  expect(claudeUsage(lines(result(0, { is_error: true, result: "You've hit your usage limit" }))).broken).toMatch(/limit/);
+  expect(claudeUsage(lines(result(3, { is_error: true, subtype: "error_max_budget_usd", errors: ["Reached maximum budget"] }))).broken).toBeUndefined();
+  expect(claudeUsage("").broken).toBe("no result");
+});
+
+it("adds up the threads of codex", () => {
+  const thread = (source, ...totals) => [{ type: "session_meta", payload: { cwd: "/x", source } }, ...totals.map((n) => ({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: n, cached_input_tokens: n / 2, output_tokens: 1 } } } }))];
+  expect(codexUsage(lines({ type: "turn.completed" }), [thread("exec", 10, 60), thread({ subagent: {} }, 20)])).toMatchObject({ finished: true, tokens: { input: 40, cached: 40, output: 2 }, leadTurns: 2, workerTurns: 1, leadShare: 0.75, subagents: 1 });
+});
+
+/** 진짜 모델 대신 정답을 옮겨 적는 claude. mshr 방식일 때는 진짜 msh로 그래프를 돌린다. */
+const FAKE = `#!${process.execPath}
+import { execFileSync, spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const prompt = (await Array.fromAsync(process.stdin)).join("");
+const mshr = prompt.includes("run-task-graph");
+const out = (e) => console.log(JSON.stringify(e));
+out({ type: "system", subtype: "init", model: "fake", plugins: process.argv.includes("--plugin-dir") ? [{ name: "mshr" }] : [], skills: [] });
+if (spawnSync("msh", ["--version"]).error === undefined !== mshr) throw new Error("msh should be there only for mshr");
+const code = process.env.FAKE_ANSWER;
+if (mshr) {
+  const msh = (...a) => execFileSync("msh", a, { encoding: "utf8" });
+  writeFileSync("mshr.yaml", JSON.stringify({ version: 1, nodes: { fix: { agent: "Fix it." }, test: { run: "node --test", needs: ["fix"] } } }));
+  msh("plan"); msh("run"); msh("wait");
+  const { task } = JSON.parse(msh("next", "fix", "--client", "claude-code", "--json"));
+  writeFileSync("src/paginate.mjs", code);
+  msh("done", "fix", "--claim", task.claim, "--summary", "fixed");
+  msh("wait");
+} else writeFileSync("src/paginate.mjs", code);
+out({ type: "result", is_error: false, total_cost_usd: 0.5, modelUsage: {}, permission_denials: [] });
+`;
+
+it("runs both ways from start to finish with a fake agent", async () => {
+  const [bin, out] = [temp(), temp()];
+  writeFileSync(join(bin, "package.json"), '{"type":"module"}');
+  writeFileSync(join(bin, "claude"), FAKE);
+  chmodSync(join(bin, "claude"), 0o755);
+  // 사용자가 깔아 둔 msh는 어느 방식에도 보이지 않아야 한다.
+  mkdirSync(join(bin, "old"));
+  writeFileSync(join(bin, "old", "msh"), "#!/bin/sh\necho old\n", { mode: 0o755 });
+  const env = { ...process.env, PATH: [bin, join(bin, "old"), process.env.PATH].join(delimiter), FAKE_ANSWER: TASKS["one-bug"].reference()["src/paginate.mjs"] };
+  const bench = (...args) => promisify(execFile)(process.execPath, [join(import.meta.dirname, "bench.mjs"), ...args, "--out", out], { env });
+  await bench("run", "--agent", "claude", "--model", "fake", "--task", "one-bug");
+  const read = (arm) => JSON.parse(readFileSync(join(out, `claude-one-bug-${arm}-1`, "result.json"), "utf8"));
+  expect(read("solo")).toMatchObject({ perfect: true, usd: 0.5, sawMshr: false });
+  expect(read("mshr")).toMatchObject({ perfect: true, sawMshr: true, graph: { nodes: 2, agentNodes: 1, agentRuns: 1, state: "done" } });
+  expect((await bench("run", "--agent", "claude", "--model", "fake", "--task", "one-bug")).stdout.match(/already done/g)).toHaveLength(2);
+  expect((await bench("report")).stdout).toContain("| 작은 버그 하나 고치기 | mshr로 맡김 | 1 |");
+}, 60_000);

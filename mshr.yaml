@@ -70,6 +70,7 @@ nodes:
       - docs/**
       - examples/**
       - packages/cli/README.md
+      - bench/**
     fingerprint: exit
   # 데스크톱 앱의 창은 Rust로 만든다. Rust나 Linux의 화면 라이브러리가 없으면 desktop은 실패하지 않고 skipped로 남는다.
   rust:
