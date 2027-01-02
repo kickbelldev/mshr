@@ -63,9 +63,10 @@ export function analyze(graphs, start, end) {
   const maps = graphs.flatMap((events) => mapsOf(events, end));
   if (!maps.length) return undefined;
   const wall = (end - start) / 1000;
+  // 먼저 있던 그래프를 이어 쓰면 기록에 지난 일도 있다. 이번에 시작한 것만 본다.
   const spans = maps.flatMap((map) => {
     const zero = (Date.parse(map.startedAt) - start) / 1000;
-    return map.nodes.flatMap((node) => node.segments.map((s, i) => ({ id: node.id, kind: node.kind, as: s.kind, status: s.status, nth: node.segments.slice(0, i).filter((x) => WORK.has(x.kind)).length, from: zero + s.start, to: zero + (s.end ?? map.duration), usd: s.costUsd ?? 0 })));
+    return map.nodes.flatMap((node) => node.segments.filter((s) => zero + s.start >= 0).map((s, i, now) => ({ id: node.id, kind: node.kind, as: s.kind, status: s.status, nth: now.slice(0, i).filter((x) => WORK.has(x.kind)).length, from: zero + s.start, to: zero + (s.end ?? map.duration), usd: s.costUsd ?? 0 })));
   });
   const work = spans.filter((s) => WORK.has(s.as));
   const round = (n) => Math.round(n * 10) / 10;
@@ -91,7 +92,7 @@ export function analyze(graphs, start, end) {
   });
   const sum = (list) => list.reduce((n, s) => n + s.to - s.from, 0);
   const nodes = new Map(maps.at(-1).nodes.filter((n) => n.status !== "removed").map((n) => [n.id, n]));
-  const took = new Map([...nodes].map(([id, n]) => [id, n.segments.filter((s) => WORK.has(s.kind)).reduce((t, s) => t + (s.end ?? maps.at(-1).duration) - s.start, 0)]));
+  const took = new Map([...nodes.keys()].map((id) => [id, sum(work.filter((s) => s.id === id))]));
   return {
     ...base,
     worked: true,
@@ -109,6 +110,8 @@ export function analyze(graphs, start, end) {
     /** 마지막 일이 끝난 뒤 리드가 마무리한 시간. */
     wrapUp: round(wall - last),
     longestChain: round(longestChain(nodes, took)),
+    /** 이번에 다시 하지 않고 전의 결과를 그대로 쓴 작업. */
+    reused: [...nodes.values()].filter((n) => n.status === "succeeded" && !work.some((s) => s.id === n.id)).length,
     agentRuns: agents.length,
     agentSeconds: round(sum(agents)),
     failedChecks: work.filter((s) => s.kind === "run" && s.status === "failed").length,

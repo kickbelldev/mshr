@@ -1,11 +1,13 @@
 import { execFile, execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { analyze } from "./lib/analyze.mjs";
+import { layTools } from "./lib/arms.mjs";
 import { put } from "./lib/files.mjs";
+import { runOnce } from "./lib/run.mjs";
 import { claudeUsage, codexUsage } from "./lib/usage.mjs";
 import { TASKS } from "./tasks/index.mjs";
 
@@ -16,6 +18,8 @@ describe.each(Object.entries(TASKS))("%s", (_, task) => {
   it("gives the reference every point and the untouched folder less", async () => {
     for (const seed of [1, 2, 3]) {
       const dir = temp();
+      // 이어지는 일은 앞 일의 정답이 든 폴더에서 시작한다.
+      if (task.after) put(dir, { ...TASKS[task.after].files(seed), ...TASKS[task.after].reference(seed) });
       put(dir, task.files(seed));
       expect((await task.grade(dir, seed)).every((c) => c.ok)).toBe(false);
       put(dir, task.reference(seed));
@@ -67,7 +71,9 @@ const prompt = (await Array.fromAsync(process.stdin)).join("");
 const mshr = prompt.includes("run-task-graph");
 const out = (e) => console.log(JSON.stringify(e));
 out({ type: "system", subtype: "init", model: "fake", plugins: process.argv.includes("--plugin-dir") ? [{ name: "mshr" }] : [], skills: [] });
-if (spawnSync("msh", ["--version"]).error === undefined !== mshr) throw new Error("msh should be there only for mshr");
+const installed = process.argv.includes("--plugin-dir");
+if (mshr && !installed) throw new Error("asked for mshr without it");
+if (spawnSync("msh", ["--version"]).error === undefined !== installed) throw new Error("msh should be there only with the plugin");
 const code = process.env.FAKE_ANSWER;
 if (mshr) {
   const msh = (...a) => execFileSync("msh", a, { encoding: "utf8" });
@@ -81,7 +87,7 @@ if (mshr) {
 out({ type: "result", is_error: false, total_cost_usd: 0.5, modelUsage: {}, permission_denials: [] });
 `;
 
-it("runs both ways from start to finish with a fake agent", async () => {
+it("runs every way from start to finish with a fake agent", async () => {
   const [bin, out] = [temp(), temp()];
   writeFileSync(join(bin, "package.json"), '{"type":"module"}');
   writeFileSync(join(bin, "claude"), FAKE);
@@ -94,7 +100,47 @@ it("runs both ways from start to finish with a fake agent", async () => {
   await bench("run", "--agent", "claude", "--model", "fake", "--task", "one-bug");
   const read = (arm) => JSON.parse(readFileSync(join(out, `claude-one-bug-${arm}-1`, "result.json"), "utf8"));
   expect(read("solo")).toMatchObject({ perfect: true, usd: 0.5, sawMshr: false });
-  expect(read("mshr")).toMatchObject({ perfect: true, sawMshr: true, graph: { nodes: 2, agentNodes: 1, agentRuns: 1, state: "done" } });
-  expect((await bench("run", "--agent", "claude", "--model", "fake", "--task", "one-bug")).stdout.match(/already done/g)).toHaveLength(2);
-  expect((await bench("report")).stdout).toContain("| 작은 버그 하나 고치기 | mshr로 맡김 | 1 |");
+  expect(read("mshr")).toMatchObject({ perfect: true, sawMshr: true, usedGraph: true, graph: { nodes: 2, agentNodes: 1, agentRuns: 1, reused: 0, state: "done" } });
+  expect(read("auto")).toMatchObject({ perfect: true, sawMshr: true, usedGraph: false, graph: null });
+  expect((await bench("run", "--agent", "claude", "--model", "fake", "--task", "one-bug")).stdout.match(/already done/g)).toHaveLength(3);
+  const report = (await bench("report")).stdout;
+  expect(report).toContain("| 작은 버그 하나 고치기 | mshr로 맡김 | 1 |");
+  expect(report).toContain("| 작은 버그 하나 고치기 | 1 | 아니요 | 아니요 |");
 }, 60_000);
+
+const place = (agent, text) => {
+  const base = temp();
+  mkdirSync(join(base, "bin"));
+  writeFileSync(join(base, "bin", "package.json"), '{"type":"module"}');
+  writeFileSync(join(base, "bin", agent), `#!${process.execPath}\n${text}`, { mode: 0o755 });
+  const at = { results: join(base, "results"), work: join(base, "work"), tools: join(base, "tools"), state: join(base, "state"), temp: join(base, "temp"), programs: { [agent]: join(base, "bin", agent) } };
+  layTools(at, join(import.meta.dirname, ".."));
+  vi.stubEnv("PATH", [join(base, "bin"), process.env.PATH].join(delimiter));
+  return at;
+};
+const END = 'console.log(JSON.stringify({ type: "result", is_error: false, total_cost_usd: 0.1, modelUsage: {}, permission_denials: [] }));';
+const toy = (more) => ({ request: "first", minutes: 1, files: () => ({ "a.txt": "a" }), grade: (dir) => [{ name: "b", ok: existsSync(join(dir, "b.txt")) }], ...more });
+afterEach(() => vi.unstubAllEnvs());
+
+it("cuts a session off and lets a new one go on in the same folder", async () => {
+  const at = place("claude", `import { existsSync, writeFileSync } from "node:fs";
+const prompt = (await Array.fromAsync(process.stdin)).join("");
+if (prompt.includes("go on")) { if (existsSync("half.txt")) writeFileSync("b.txt", "b"); ${END} }
+else { writeFileSync("half.txt", ""); setInterval(() => {}, 1000); }`);
+  const r = await runOnce({ agent: "claude", task: "t", arm: "solo", rep: 1 }, toy({ cut: (dir) => existsSync(join(dir, "half.txt")), resume: "go on" }), { place: at, model: "fake" });
+  expect(r).toMatchObject({ perfect: true, before: { cut: true }, usd: 0.1 });
+}, 20_000);
+
+it("starts a follow-up from the finished folder of the same way, with only the user's change uncommitted", async () => {
+  const at = place("claude", `import { execFileSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+if (!existsSync("b.txt")) writeFileSync("b.txt", "b");
+else writeFileSync("seen.txt", execFileSync("git", ["status", "--porcelain"]));
+${END}`);
+  const cell = { agent: "claude", arm: "solo", rep: 1 };
+  const next = toy({ after: "first", files: () => ({ "a.txt": "changed" }) });
+  await expect(runOnce({ ...cell, task: "next" }, next, { place: at, model: "fake" })).rejects.toThrow("goes on from first");
+  await runOnce({ ...cell, task: "first" }, toy(), { place: at, model: "fake" });
+  await runOnce({ ...cell, task: "next" }, next, { place: at, model: "fake" });
+  expect(readFileSync(join(at.results, "claude-next-solo-1", "folder", "seen.txt"), "utf8")).toBe(" M a.txt\n");
+}, 20_000);

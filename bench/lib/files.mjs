@@ -22,6 +22,12 @@ export const readJson = (dir, name) => { try { return JSON.parse(read(dir, name)
 
 export const check = (name, ok, why = "") => ({ name, ok: !!ok, ...(ok || !why ? {} : { why: String(why).slice(0, 300) }) });
 
+/** 글의 몇 군데를 바꾼다. 바꿀 곳이 꼭 하나씩 있어야 한다. */
+export const swap = (text, pairs) => pairs.reduce((t, [a, b]) => {
+  if (t.split(a).length !== 2) throw new Error(`not there once: ${a}`);
+  return t.replace(a, () => b);
+}, text);
+
 const CHECK_MS = 20_000;
 /**
  * 에이전트가 만든 모듈을 숨겨 둔 검사로 본다. 모듈마다 따로 띄운다: 끝나지 않는 코드가 다른 모듈의 점수까지 없애지 않게.

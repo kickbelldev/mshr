@@ -40,6 +40,7 @@ export function claudeUsage(text) {
     leadShare: sum(who.lead) / ((sum(who.lead) + sum(who.workers)) || 1),
     subagents: events.filter((e) => e.type === "assistant").flatMap((e) => e.message.content ?? []).filter((c) => c.type === "tool_use" && /^(Agent|Task)$/.test(c.name)).length,
     refused: results.flatMap((r) => r.permission_denials ?? []).map((d) => String(d.tool_input?.command ?? d.tool_name).slice(0, 120)),
+    readSkill: events.filter((e) => e.type === "assistant" && !e.parent_tool_use_id).flatMap((e) => e.message.content ?? []).some((c) => c.type === "tool_use" && c.name === "Skill" && /task-graph/.test(JSON.stringify(c.input))),
     sawMshr: !!init && [...(init.plugins ?? []).map((p) => p.name), ...(init.skills ?? [])].some((n) => /mshr|task-graph/.test(n)),
     /** 이 방식에서 보인 플러그인과 스킬. 두 방식의 차이가 mshr뿐인지 나중에 확인한다. */
     saw: init ? { model: init.model, version: init.claude_code_version, plugins: (init.plugins ?? []).map((p) => p.name), skills: init.skills ?? [], mcp: (init.mcp_servers ?? []).map((m) => m.name) } : undefined,
@@ -82,6 +83,7 @@ export function codexUsage(text, threads) {
     leadShare: read(lead) / (read(counts) || 1),
     subagents: counts.length - lead.length,
     refused: events.filter((e) => e.item?.status === "declined").map((e) => String(e.item.command ?? e.item.type).slice(0, 120)),
+    readSkill: events.some((e) => e.item?.type === "command_execution" && /run-task-graph\/SKILL\.md/.test(e.item.command)),
     sawMshr: threads.some((lines) => lines.some((l) => /run-task-graph/.test(JSON.stringify(l.payload ?? "")))),
   };
 }

@@ -28,13 +28,18 @@ export function report(results, tasks, arms) {
       out.push(row(task.title, title, rs.length, each(rs.map((r) => r.seconds), time), ...(money ? [each(rs.map((r) => r.usd ?? NaN), (n) => `$${n.toFixed(2)}`)] : []),
         each(rs.map((r) => r.tokens?.input ?? NaN), k), each(rs.map((r) => r.tokens?.cached ?? NaN), k), each(rs.map((r) => r.tokens?.output ?? NaN), k), each(rs.map((r) => r.score), percent), `${rs.filter((r) => r.perfect).length}/${rs.length}`));
     }
-    const graphs = mine.filter((r) => r.arm === "mshr");
+    const auto = mine.filter((r) => r.arm === "auto");
+    if (auto.length) {
+      out.push("", "### 깔아만 두었을 때 에이전트가 고른 것", "", row("일", "차례", "스킬을 읽음", "그래프를 씀"), row(...Array(4).fill("---")));
+      for (const r of auto) out.push(row(tasks[r.task].title, r.rep, r.readSkill ? "예" : "아니요", r.usedGraph ? `예 (에이전트 작업 ${r.graph.agentNodes})` : "아니요"));
+    }
+    const graphs = mine.filter((r) => r.arm === "mshr" || r.usedGraph);
     if (graphs.length) {
-      out.push("", "### mshr로 맡긴 실행의 시간이 간 곳", "", row("일", "차례", "작업(에이전트)", "첫 일까지", "일한 시간", "함께 돈 수", "리드를 기다림", "실패 뒤 멈춤", "마무리", "가장 긴 사슬", "다시 한 일", "그중 실패 없이"), row(...Array(12).fill("---")));
+      out.push("", "### 그래프를 쓴 실행의 시간이 간 곳", "", row("일", "방식", "차례", "작업(에이전트)", "그대로 쓴 작업", "첫 일까지", "일한 시간", "함께 돈 수", "리드를 기다림", "실패 뒤 멈춤", "마무리", "가장 긴 사슬", "다시 한 일", "그중 실패 없이"), row(...Array(14).fill("---")));
       for (const r of graphs.sort((a, b) => Object.keys(tasks).indexOf(a.task) - Object.keys(tasks).indexOf(b.task) || a.rep - b.rep)) {
         const g = r.graph;
-        if (!g?.worked) { out.push(row(tasks[r.task].title, r.rep, g ? `${g.nodes}` : "그래프를 쓰지 않음", ...Array(9).fill("-"))); continue; }
-        out.push(row(tasks[r.task].title, r.rep, `${g.nodes} (${g.agentNodes})`, time(g.planning), time(g.working), g.together, time(g.waitingForLead), time(g.waitingAfterFailure), time(g.wrapUp), time(g.longestChain), `${g.reruns}번 ${time(g.rerunSeconds)}`, `${g.unpromptedReruns}번`));
+        if (!g?.worked) { out.push(row(tasks[r.task].title, arms[r.arm].title, r.rep, g ? `${g.nodes}` : "그래프를 쓰지 않음", ...Array(10).fill("-"))); continue; }
+        out.push(row(tasks[r.task].title, arms[r.arm].title, r.rep, `${g.nodes} (${g.agentNodes})`, g.reused ?? 0, time(g.planning), time(g.working), g.together, time(g.waitingForLead), time(g.waitingAfterFailure), time(g.wrapUp), time(g.longestChain), `${g.reruns}번 ${time(g.rerunSeconds)}`, `${g.unpromptedReruns}번`));
       }
     }
     const missed = new Map();

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 같은 일을 에이전트에게 그냥 맡긴 것과 mshr로 맡긴 것을 견준다. 방법과 읽는 법은 README.md.
+ * 같은 일을 에이전트에게 그냥 맡긴 것, mshr로 맡긴 것, mshr를 깔아만 둔 것을 견준다. 방법과 읽는 법은 README.md.
  *   node bench/bench.mjs run --agent codex --model <모델> --task one-bug --reps 1 --out ~/mshr-bench
  *   node bench/bench.mjs report --out ~/mshr-bench
  *   node bench/bench.mjs regrade --out ~/mshr-bench   채점을 고친 뒤 남겨 둔 폴더를 다시 채점한다
@@ -13,7 +13,7 @@ import { parseArgs } from "node:util";
 import { AGENTS, ARMS, layTools } from "./lib/arms.mjs";
 import { here } from "./lib/files.mjs";
 import { report, resultsIn } from "./lib/report.mjs";
-import { nameOf, runOnce } from "./lib/run.mjs";
+import { nameOf, runOnce, startOf } from "./lib/run.mjs";
 import { TASKS } from "./tasks/index.mjs";
 
 const { positionals: [command = "help"], values: o } = parseArgs({
@@ -21,20 +21,23 @@ const { positionals: [command = "help"], values: o } = parseArgs({
   options: {
     agent: { type: "string" }, model: { type: "string" }, effort: { type: "string" },
     task: { type: "string", default: Object.keys(TASKS).join(",") }, arm: { type: "string", default: Object.keys(ARMS).join(",") },
-    reps: { type: "string", default: "1" }, usd: { type: "string" }, mshr: { type: "string" }, out: { type: "string", default: join(homedir(), "mshr-bench") },
+    reps: { type: "string", default: "1" }, usd: { type: "string" }, mshr: { type: "string" }, from: { type: "string" }, out: { type: "string", default: join(homedir(), "mshr-bench") },
   },
 });
-const results = resolve(o.out.replace(/^~(?=\/)/, homedir()));
+const at = (path) => resolve(path.replace(/^~(?=\/)/, homedir()));
+const results = at(o.out);
+const from = o.from ? o.from.split(",").map(at) : [];
 const die = (text) => { console.error(text); process.exit(1); };
 const which = (name) => { try { return execFileSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim(); } catch { return die(`${name} is not on PATH`); } };
 
-/** 두 방식의 순서를 차례마다 바꾼다: 그날의 느림이 한쪽에만 쌓이지 않게. */
+/** 방식의 순서를 차례마다 바꾼다: 그날의 느림이 한쪽에만 쌓이지 않게. 이어지는 일은 앞 일의 결과가 없으면 앞 일부터 돌린다. */
 function cells() {
   const tasks = o.task.split(",");
   const arms = o.arm.split(",");
   for (const t of tasks) if (!TASKS[t]) die(`no such task: ${t} (${Object.keys(TASKS).join(", ")})`);
   for (const a of arms) if (!ARMS[a]) die(`no such arm: ${a} (${Object.keys(ARMS).join(", ")})`);
-  return Array.from({ length: Number(o.reps) }, (_, i) => i + 1).flatMap((rep) => tasks.flatMap((task, t) => ((rep + t) % 2 ? arms : [...arms].reverse()).map((arm) => ({ agent: o.agent, task, arm, rep }))));
+  return Array.from({ length: Number(o.reps) }, (_, i) => i + 1).flatMap((rep) => tasks.flatMap((task, t) => ((rep + t) % 2 ? arms : [...arms].reverse()).map((arm) => ({ agent: o.agent, task, arm, rep }))))
+    .flatMap((cell) => (TASKS[cell.task].after && !startOf(cell, TASKS[cell.task], [results, ...from]) ? [{ ...cell, task: TASKS[cell.task].after }, cell] : [cell]));
 }
 
 async function run() {
@@ -52,9 +55,9 @@ async function run() {
       if (existsSync(done) && !JSON.parse(readFileSync(done, "utf8")).broken) { console.log(`${nameOf(cell)}: already done`); continue; }
       if (o.usd && spent >= Number(o.usd)) { console.log(`stopped: spent $${spent.toFixed(2)} of $${o.usd}`); break; }
       console.log(`${nameOf(cell)}: started ${new Date().toLocaleTimeString("en-GB")}`);
-      const r = await runOnce(cell, TASKS[cell.task], { place, model: o.model, effort: o.effort });
+      const r = await runOnce(cell, TASKS[cell.task], { place, model: o.model, effort: o.effort, from });
       spent += r.usd ?? 0;
-      console.log(`${nameOf(cell)}: ${Math.round(r.seconds)}s, ${r.passed}/${r.checks} checks${r.usd === undefined ? "" : `, $${r.usd.toFixed(2)}`}, tokens ${JSON.stringify(r.tokens)}${r.refused.length ? `, ${r.refused.length} refused` : ""}${r.graph ? `, ${r.graph.nodes} nodes` : cell.arm === "mshr" ? ", no graph" : ""}`);
+      console.log(`${nameOf(cell)}: ${Math.round(r.seconds)}s, ${r.passed}/${r.checks} checks${r.usd === undefined ? "" : `, $${r.usd.toFixed(2)}`}, tokens ${JSON.stringify(r.tokens)}${r.refused.length ? `, ${r.refused.length} refused` : ""}${r.usedGraph === undefined ? "" : r.usedGraph ? `, ${r.graph.nodes} nodes` : ", no graph"}`);
       if (r.broken) { console.log(`stopped: ${r.broken}`); process.exitCode = 1; break; }
     }
   } finally { rmSync(base, { recursive: true, force: true }); }
