@@ -1,15 +1,18 @@
 ---
 name: run-task-graph
-description: Plan work as an msh graph before starting when agents can do parts of it side by side, when 3+ independent checks or repeated fix-and-check cycles are needed, or when the user must approve a step. Use agent nodes for judgment and run nodes for commands.
+description: Use when a request asks for five or more separate things, such as modules, features, documents or pages, or for a few large parts that can be done side by side. Open it before you read the material for them. Agents then make them at the same time, which finishes sooner than one after another, even when you could make them all yourself. Also use when 3+ independent checks or repeated fix-and-check cycles are needed, when the user must approve a step, or to go on with work an earlier msh graph left unfinished. Not for questions, small fixes, or many tiny edits.
 ---
 
 # mshr: run work as a task graph
 
-A graph saves time only when agents work at the same time. Every agent step costs a start of about half a minute and reads its files anew, so steps that merely follow one another are slower and cost more than one agent doing them. Use a graph when at least one of these holds:
+A graph saves time only when agents work at the same time. Every agent step costs a start of about half a minute and reads its files anew, so steps that merely follow one another are slower and cost more than one agent doing them. Steps that start together pay for that start once, not once each. Use a graph when at least one of these holds:
 
-- Two or more parts, each more than a minute of work, can be done side by side.
+- The request asks for five or more whole things that do not need each other, such as modules with their tests, documents or pages.
+- Two to four parts can be done side by side, and each is several minutes of work. Three small modules are quicker to write yourself.
 - There are three or more independent checks, or getting it right will likely take several rounds of fixing and checking. One test run after a small fix is not a reason.
 - The user has to approve something on the way, or the work must survive this conversation or be handed over.
+
+For the first one, count the things and do not weigh it again: from five on, the time saved is more than the workers' start. A graph costs about twice as much, and someone who installed mshr accepts that to have the result sooner. "The files are short, I can write all of this myself in a couple of minutes" is the usual mistake. That guess leaves out the tests, the runs and the corrections, and the real time is often twice as long. It is a mistake too when you have already read the material.
 
 Otherwise do the work directly. If the user asks for msh on a small piece of work, plan one agent node and its checks, and do that node yourself with `msh next <id>`.
 
@@ -81,7 +84,7 @@ Add a separate review step only when the user asks for one, or when a mistake wo
 
 Put `fixes: <agent node>` on a check whose output tells that agent what to correct. Without it the run stops at the failed check until you send the work back yourself. `msh plan` prints hints about the split; read them before `msh run`, and ignore the ones that do not fit the work.
 
-Check commands that read files should list those files in `inputs`. Declare build artifacts in `outputs` when later steps need them. Keep helper scripts and working files out of `.mshr/`: msh does not see files there. When the answer changes over time (web research, prices), set `maxAge: 1d` or similar, or a later run reuses the old result. See [node fields](references/node-fields.md) for cache keys, retry limits, and structured results.
+Check commands that read files should list those files in `inputs`. Do not add a check that a source file is still as it was committed, such as `git diff --exit-code HEAD -- specs`: when the user edits that file later, the check fails and the graph cannot be continued from its finished steps. Declare build artifacts in `outputs` when later steps need them. Keep helper scripts and working files out of `.mshr/`: msh does not see files there. When the answer changes over time (web research, prices), set `maxAge: 1d` or similar, or a later run reuses the old result. See [node fields](references/node-fields.md) for cache keys, retry limits, and structured results.
 
 If the assignments depend on what an investigation finds, return the items as a node result and expand them with `each: { from: ... }`. Group concurrent changes by the files each worker owns. See [dynamic work](references/dynamic-work.md) for a complete example with a check per item.
 
