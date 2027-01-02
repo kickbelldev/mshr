@@ -1,6 +1,6 @@
 ---
 name: run-task-graph
-description: Plan work as an msh graph before starting when agents can do parts of it side by side, when 3+ independent checks or repeated fix-and-check cycles are needed, or when the user must approve a step. Use agent nodes for judgment and run nodes for commands.
+description: Use before starting work that falls into two or more separate parts of real size, such as several modules, features or reports to write, each with its own spec or check. Agents do the parts at the same time, so it finishes much sooner than writing them one after another, even when you could write them all yourself. Also use when 3+ independent checks or repeated fix-and-check cycles are needed, when the user must approve a step, or to go on with work an earlier msh graph left unfinished. Not for small fixes or work that one agent can read and finish in one go.
 ---
 
 # mshr: run work as a task graph
@@ -81,7 +81,7 @@ Add a separate review step only when the user asks for one, or when a mistake wo
 
 Put `fixes: <agent node>` on a check whose output tells that agent what to correct. Without it the run stops at the failed check until you send the work back yourself. `msh plan` prints hints about the split; read them before `msh run`, and ignore the ones that do not fit the work.
 
-Check commands that read files should list those files in `inputs`. Declare build artifacts in `outputs` when later steps need them. Keep helper scripts and working files out of `.mshr/`: msh does not see files there. When the answer changes over time (web research, prices), set `maxAge: 1d` or similar, or a later run reuses the old result. See [node fields](references/node-fields.md) for cache keys, retry limits, and structured results.
+Check commands that read files should list those files in `inputs`. Do not add a check that a source file is still as it was committed, such as `git diff --exit-code HEAD -- specs`: when the user edits that file later, the check fails and the graph cannot be continued from its finished steps. Declare build artifacts in `outputs` when later steps need them. Keep helper scripts and working files out of `.mshr/`: msh does not see files there. When the answer changes over time (web research, prices), set `maxAge: 1d` or similar, or a later run reuses the old result. See [node fields](references/node-fields.md) for cache keys, retry limits, and structured results.
 
 If the assignments depend on what an investigation finds, return the items as a node result and expand them with `each: { from: ... }`. Group concurrent changes by the files each worker owns. See [dynamic work](references/dynamic-work.md) for a complete example with a check per item.
 
