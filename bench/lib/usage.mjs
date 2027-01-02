@@ -84,7 +84,7 @@ export function codexUsage(text, threads) {
     leadShare: read(lead) / (read(counts) || 1),
     subagents: counts.length - lead.length,
     refused: events.filter((e) => e.item?.status === "declined").map((e) => String(e.item.command ?? e.item.type).slice(0, 120)),
-    readSkill: events.some((e) => e.item?.type === "command_execution" && /run-task-graph\/SKILL\.md/.test(e.item.command)),
+    readSkill: events.some((e) => e.item?.type === "command_execution" && /(run-task-graph|skills\/\*+)\/SKILL\.md/.test(e.item.command)),
     sawMshr: threads.some((lines) => lines.some((l) => /run-task-graph/.test(JSON.stringify(l.payload ?? "")))),
   };
 }

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { analyze } from "./lib/analyze.mjs";
 import { layTools } from "./lib/arms.mjs";
 import { put } from "./lib/files.mjs";
+import { report } from "./lib/report.mjs";
 import { runOnce } from "./lib/run.mjs";
 import { claudeUsage, codexThreads, codexUsage } from "./lib/usage.mjs";
 import { TASKS } from "./tasks/index.mjs";
@@ -153,3 +154,15 @@ ${END}`);
   await runOnce({ ...cell, task: "next" }, next, { place: at, model: "fake" });
   expect(readFileSync(join(at.results, "claude-next-solo-1", "folder", "seen.txt"), "utf8")).toBe(" M a.txt\n");
 }, 20_000);
+
+it("sees that Codex read the skill, also when it opens all skills at once", () => {
+  const ran = (command) => codexUsage([{ type: "item.completed", item: { type: "command_execution", command } }, { type: "turn.completed" }].map((e) => JSON.stringify(e)).join("\n"), []).readSkill;
+  expect(ran("sed -n '1,200p' .agents/skills/*/SKILL.md")).toBe(true);
+  expect(ran("cat .agents/skills/run-task-graph/SKILL.md")).toBe(true);
+  expect(ran("ls .agents/skills")).toBe(false);
+});
+
+it("counts the time before the cut in the time of an interrupted piece of work", () => {
+  const r = { agent: "claude", model: "m", task: "t", arm: "solo", rep: 1, seconds: 60, before: { seconds: 70, cut: true }, usd: 1, tokens: {}, score: 1, perfect: true, missed: [] };
+  expect(report([r], { t: { title: "일" } }, { solo: { title: "그냥" } })).toContain("| 일 | 그냥 | 1 | 2분 10초 |");
+});

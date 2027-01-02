@@ -11,6 +11,8 @@ export const median = (list) => {
 const time = (s) => (s < 60 ? `${Math.round(s)}초` : `${Math.floor(s / 60)}분 ${String(Math.round(s % 60)).padStart(2, "0")}초`);
 const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : `${Math.round(n / 1e3)}k`);
 const each = (list, show) => (list.length > 1 ? `${show(median(list))} (${list.map(show).join(", ")})` : list.length ? show(list[0]) : "-");
+/** 끊긴 일은 끊기기 전까지 쓴 시간도 더한다: 방식마다 끊긴 때가 달라, 이어받은 뒤만 보면 많이 해 놓고 끊긴 쪽이 빨라 보인다. */
+const whole = (r) => r.seconds + (r.before?.seconds ?? 0);
 const row = (...cells) => `| ${cells.join(" | ")} |`;
 const percent = (n) => `${(n * 100).toFixed(1).replace(/\.0$/, "")}%`;
 
@@ -19,13 +21,13 @@ export function report(results, tasks, arms) {
   const out = [];
   for (const agent of [...new Set(good.map((r) => r.agent))].sort()) {
     const mine = good.filter((r) => r.agent === agent);
-    out.push(`## ${agent} (${[...new Set(mine.map((r) => [r.model, r.effort].filter(Boolean).join(", ")))].join(" / ")})`, "", "여러 번이면 가운데 값이고, 괄호 안은 차례마다의 값.", "");
+    out.push(`## ${agent} (${[...new Set(mine.map((r) => [r.model, r.effort].filter(Boolean).join(", ")))].join(" / ")})`, "", "여러 번이면 가운데 값이고, 괄호 안은 차례마다의 값.", ...(mine.some((r) => r.before) ? ["끊긴 일의 시간은 끊기기 전까지 쓴 시간을 더한 것이고, 비용과 토큰은 이어받은 뒤의 것만이다."] : []), "");
     const money = mine.some((r) => r.usd !== undefined);
     out.push(row("일", "방식", "횟수", "걸린 시간", ...(money ? ["비용"] : []), "새로 읽은 토큰", "다시 읽은 토큰", "쓴 토큰", "맞은 검사", "모두 맞음"), row(...Array(money ? 10 : 9).fill("---")));
     for (const [id, task] of Object.entries(tasks)) for (const [arm, { title }] of Object.entries(arms)) {
       const rs = mine.filter((r) => r.task === id && r.arm === arm).sort((a, b) => a.rep - b.rep);
       if (!rs.length) continue;
-      out.push(row(task.title, title, rs.length, each(rs.map((r) => r.seconds), time), ...(money ? [each(rs.map((r) => r.usd ?? NaN), (n) => `$${n.toFixed(2)}`)] : []),
+      out.push(row(task.title, title, rs.length, each(rs.map(whole), time), ...(money ? [each(rs.map((r) => r.usd ?? NaN), (n) => `$${n.toFixed(2)}`)] : []),
         each(rs.map((r) => r.tokens?.input ?? NaN), k), each(rs.map((r) => r.tokens?.cached ?? NaN), k), each(rs.map((r) => r.tokens?.output ?? NaN), k), each(rs.map((r) => r.score), percent), `${rs.filter((r) => r.perfect).length}/${rs.length}`));
     }
     const auto = mine.filter((r) => r.arm === "auto");
