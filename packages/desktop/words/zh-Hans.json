@@ -268,7 +268,6 @@
     "The skill is ready to read. No agent uses it until you save it.": "技能已可阅读。在你保存之前，没有智能体会使用它。",
     "Stopped with an error": "因错误停止",
     "Planning the work": "正在制定计划",
-    "Finished without a plan": "结束时没有给出计划",
     "Working on it": "正在工作",
     "Split into {n} tasks. Nothing has changed yet.": "已拆分为 {n} 个任务。还没有更改任何内容。",
     "You also changed {file} and {n} more in your folder, so nothing was applied.": "你也在自己的文件夹中更改了 {file} 和另外 {n} 个文件，所以没有应用任何内容。",

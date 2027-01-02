@@ -21,8 +21,13 @@ const shown = (board: Partial<Board>) => groups(board).map(({ title, works }) =>
 describe("groupsOf", () => {
   it("lists a request before it has a plan, then as the run it became", () => {
     const [group] = groups({ leads: [lead("a")] });
-    expect(group).toMatchObject({ kind: "loose", works: [{ title: "쿠폰을 붙여 줘", detail: "Planning…", place: "shop", share: undefined, key: keyOf({ cwd: "/dev/shop", graph: "@a" }) }] });
+    expect(group).toMatchObject({ kind: "loose", works: [{ title: "쿠폰을 붙여 줘", detail: "Working on it", place: "shop", share: undefined, key: keyOf({ cwd: "/dev/shop", graph: "@a" }) }] });
+    expect(groups({ leads: [lead("a", { review: true })] })[0]!.works[0]!.detail).toBe("Planning…");
     expect(groups({ runs: [run("@a")], leads: [lead("a")] })).toMatchObject([{ works: [{ title: "쿠폰", share: 0.25 }] }]);
+  });
+
+  it("shows what the lead answered when it needed no plan", () => {
+    expect(groups({ leads: [lead("a", { state: "done", said: "기한만 봐요." })] })[0]!.works[0]).toMatchObject({ detail: "기한만 봐요.", busy: false, share: undefined, call: { id: "done", says: "기한만 봐요." } });
   });
 
   it("puts what needs the user above every project, and says where it belongs", () => {
@@ -189,6 +194,13 @@ describe("haltOf", () => {
     // 사용자가 멈췄으면 msh의 그래프도 멈춰 있다.
     expect(haltOf(lead("a", { state: "stopped" }), run("a", { state: "stopped" }))).toBe("stalled");
     expect(haltOf(lead("a", { state: "done" }), run("a", { state: "stopped" }))).toBe("stalled");
+  });
+  it("is stalled when the lead ended its turn with a step still in its hands", () => {
+    const held = run("@a", { handsOnly: true });
+    expect([haltOf(lead("a"), held), haltOf(lead("a", { state: "done" }), held)]).toEqual([undefined, "stalled"]);
+    expect(groups({ runs: [held], leads: [lead("a", { state: "done" })] })).toMatchObject([{ kind: "you", works: [{ busy: false, detail: "The lead agent stopped before finishing" }] }]);
+    // 앱 밖에서 하던 일은 거기 있는 에이전트가 쥐고 있을 수 있다.
+    expect(haltOf(lead("a", { state: "done", joined: "left" }), held)).toBeUndefined();
   });
   it("asks about a connected tool while the rest goes on, and calls the user again for each new question", () => {
     const asking = (...ids: string[]) => lead("a", { asking: ids.map((id) => ({ id, tool: "mcp__gmail__send", input: {}, at: 1 })) });

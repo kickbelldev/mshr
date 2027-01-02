@@ -17,7 +17,7 @@ export async function bundledInApp() {
   const { metafile } = await build({
     absWorkingDir: root, entryPoints: ["packages/desktop/bridge/main.ts", "packages/cli/dist/index.js", "packages/ui/app/index.ts"],
     outdir: "unused", write: false, metafile: true, bundle: true, logLevel: "error",
-    platform: "node", format: "esm", jsx: "automatic", jsxImportSource: "preact", loader: { ".svg": "text" },
+    platform: "node", format: "esm", jsx: "automatic", jsxImportSource: "preact", loader: { ".svg": "text", ".md": "text" },
   });
   return noticesOf(metafile);
 }

@@ -268,7 +268,6 @@
     "The skill is ready to read. No agent uses it until you save it.": "La compétence est prête à lire. Aucun agent ne l’utilise tant que vous ne l’enregistrez pas.",
     "Stopped with an error": "Arrêté sur une erreur",
     "Planning the work": "Préparation du plan",
-    "Finished without a plan": "Terminé sans plan",
     "Working on it": "Travail en cours",
     "Split into {n} tasks. Nothing has changed yet.": "Divisé en {n} tâches. Rien n’a encore changé.",
     "You also changed {file} and {n} more in your folder, so nothing was applied.": "Vous avez aussi modifié {file} et {n} autres dans votre dossier : rien n’a été appliqué.",

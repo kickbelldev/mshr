@@ -1,4 +1,4 @@
-// 앱이 함께 띄우는 Node 프로그램(bridge/)을 한 파일로 묶는다. 로고는 앱이 그릴 수 있게 SVG 글자 그대로 싣는다.
+// 앱이 함께 띄우는 Node 프로그램(bridge/)을 한 파일로 묶는다. 로고(SVG)와 스킬(SKILL.md)은 글자 그대로 싣는다.
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 
@@ -7,7 +7,7 @@ await build({
   entryPoints: [fileURLToPath(new URL("bridge/index.ts", root))],
   outfile: fileURLToPath(new URL("dist/bridge.mjs", root)),
   bundle: true,
-  loader: { ".svg": "text" },
+  loader: { ".svg": "text", ".md": "text" },
   platform: "node",
   format: "esm",
   target: "node24",

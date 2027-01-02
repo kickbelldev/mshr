@@ -146,9 +146,16 @@ describe("sceneOf", () => {
 
   it("has only the request before there is a plan", () => {
     const scene = sceneOf(null, at, look(), lead());
-    expect(scene).toMatchObject({ title: "검색을 고쳐 줘", caption: "", request: { line: "Planning the work", action: "stop" } });
+    expect(scene).toMatchObject({ title: "검색을 고쳐 줘", caption: "", request: { line: "Working on it", action: "stop" } });
     expect(scene.map).toBeUndefined();
+    expect(sceneOf(null, at, look(), lead({ review: true })).request).toMatchObject({ line: "Planning the work" });
     expect(sceneOf(null, at, look(), lead({ state: "failed", said: "Not logged in" }))).toMatchObject({ request: { line: "Stopped with an error", action: "resume", failed: true } });
+  });
+
+  it("shows the answer itself when the lead answered without a plan", () => {
+    const { request } = sceneOf(null, at, look(), lead({ state: "done", said: "쿠폰은 `usable`이 확인해요.\n\n기한만 봐요." }));
+    expect(request).toMatchObject({ line: "쿠폰은 usable이 확인해요. 기한만 봐요.", failed: false });
+    expect([request!.doing, request!.action, request!.report]).toEqual([undefined, undefined, undefined]);
   });
 
   it("asks before an agent uses a connected tool, on the task that wants it or, before there is a map, with the request", () => {

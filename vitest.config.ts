@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // 데스크톱 앱의 번들처럼(packages/desktop/build-bridge.mjs) 마크다운을 글자 그대로 가져온다.
+  plugins: [{ name: "markdown-as-text", transform: (text, id) => (id.endsWith(".md") ? `export default ${JSON.stringify(text)}` : undefined) }],
   test: {
     // msh와 git을 여러 번 띄우는 테스트는 혼자 돌려도 2~3초 걸린다. 전체를 함께 돌릴 때 기본값 5초를 넘지 않게 한다.
     testTimeout: 20_000,

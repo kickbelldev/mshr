@@ -199,7 +199,8 @@ function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
     : lead.halt === "capped" ? say("Reached the cost limit of {limit}", { limit: dollars(lead.limit!) })
     : lead.halt === "stalled" ? say("Stopped before finishing")
     : lead.makes && !tasks ? (working ? say("Writing the skill") : lead.halt === "draft" ? say("The skill is ready to read. No agent uses it until you save it.") : lead.state === "failed" ? say("Stopped with an error") : say("Finished"))
-    : !tasks ? (working ? say("Planning the work") : lead.state === "failed" ? say("Stopped with an error") : say("Finished without a plan"))
+    // 계획을 먼저 보기로 한 일이 아니면, 바로 답할지 계획을 세울지는 리드가 정한다.
+    : !tasks && working ? (lead.review ? say("Planning the work") : say("Working on it"))
     : working ? say("Working on it")
     : lead.halt === "review" ? say("Split into {n} tasks. Nothing has changed yet.", { n: tasks })
     : lead.state === "failed" ? say("Stopped with an error")
@@ -209,7 +210,7 @@ function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
     // 리드가 오류로 멈췄으면 마지막 말이 그 오류다.
     talk: lead.talk().map(({ mine, text, failed }, i, { length }) => ({ mine, text: blocksOf(text), failed: failed || (lead.state === "failed" && !mine && i === length - 1) })),
     doing,
-    line: (tasks && !lead.setup && lead.halt !== "stalled" && lead.halt !== "capped" && !broken.length && said) || (doing ?? say("Finished")),
+    line: ((tasks || (lead.state === "done" && !lead.makes)) && !lead.setup && lead.halt !== "stalled" && lead.halt !== "capped" && !broken.length && said) || (doing ?? say("Finished")),
     action: working ? "stop" : lead.halt === "capped" ? "raise" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : (lead.halt && lead.halt !== "tool") || lead.state === "failed" ? "resume" : broken.length ? "mend" : undefined, draft: lead.draft,
     ...(lead.halt === "capped" ? { raises: raisesOf(lead.limit!, lead.spent!) } : {}),
     ...(broken.length ? { broken: broken.map((n) => n.id), ...(broken.some((n) => !n.stopped) ? { fix: true as const } : {}) } : {}),

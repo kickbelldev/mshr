@@ -268,7 +268,6 @@
     "The skill is ready to read. No agent uses it until you save it.": "스킬을 다 썼어요. 읽고 저장하기 전에는 어떤 에이전트도 쓰지 않아요.",
     "Stopped with an error": "오류로 멈췄어요",
     "Planning the work": "계획을 세우는 중",
-    "Finished without a plan": "계획 없이 끝났어요",
     "Working on it": "일하는 중",
     "Split into {n} tasks. Nothing has changed yet.": "태스크 {n}개로 나눴어요. 아직 아무것도 바꾸지 않았어요.",
     "You also changed {file} and {n} more in your folder, so nothing was applied.": "작업 폴더에서도 같은 파일을 고쳐서 반영하지 않았어요: {file} 외 {n}개",
