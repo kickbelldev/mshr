@@ -195,9 +195,12 @@ export interface PromptInput {
 
 const RESULT_IN_PROMPT = 4000;
 
+/** 할 일의 첫 줄. 앱은 서브에이전트가 받은 말의 이 줄로 어느 작업인지 안다 (desktop bridge의 taskIn). */
+export const stepLine = (id: string, title?: string) => `You are running one step ("${id}"${title && title !== id ? `: ${title}` : ""}) of a task graph managed by msh (mshr).`;
+
 export function buildPrompt(input: PromptInput): string {
   const lines = [
-    `You are running one step ("${input.id}"${input.title && input.title !== input.id ? `: ${input.title}` : ""}) of a task graph managed by msh (mshr).`,
+    stepLine(input.id, input.title),
     "Do only this step. Other steps may be running at the same time in the same directory,",
     input.finish || input.talk
       ? "so change only the files this step needs. Run only the msh commands listed below."

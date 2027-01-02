@@ -28,6 +28,9 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
+/** 서브에이전트가 받은 짧은 말의 명령을 다른 폴더와 다른 그래프 환경에서 불러 할 일 전부를 꺼낸다. */
+const taskIn = (brief: string) => spawnSync(brief.split("\n").at(-1)!.replace(/^msh /, `"${process.execPath}" "${CLI}" `), { shell: true, cwd: "/", encoding: "utf8", env: { ...env(), MSHR_GRAPH: "other" } }).stdout;
+
 /** 두 작업을 맡긴 뒤, 작업마다 프롬프트에 적힌 명령. 다른 폴더와 다른 그래프 환경에서 부른다. */
 function startTwoWorkers() {
   writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  a: { title: Write the API, agent: "do a" }\n  b: { title: Write the client, agent: "do b" }\n`);
@@ -40,7 +43,8 @@ function startTwoWorkers() {
     return spawnSync(full, { shell: true, cwd: "/", encoding: "utf8", env: { ...env(), MSHR_GRAPH: "other" } });
   };
   return tasks.map((t: { id: string; claim: string; dispatch: { prompt: string } }) => {
-    const line = (label: string) => t.dispatch.prompt.split("\n").find((l) => l.startsWith(`- ${label}: `))!.slice(label.length + 4).replace(/   \(.*$/, "");
+    const prompt = taskIn(t.dispatch.prompt);
+    const line = (label: string) => prompt.split("\n").find((l) => l.startsWith(`- ${label}: `))!.slice(label.length + 4).replace(/   \(.*$/, "");
     return {
       ...t,
       ask: (to: string, text: string) => shell(line("ask the lead").replace("ask lead", `ask ${to}`), { "...": text, "--wait": "--wait --timeout 1" }),
@@ -94,7 +98,8 @@ describe("subagents talking through msh", () => {
     expect(a.done().stderr).toContain("no longer assigned to you");
     expect(msh("next", "--all", "--client", "claude-code")).toContain("question from a (m1): v1 or v2?");
     expect(msh("answer", "m1", "v2")).toContain("a can start again");
-    expect(msh("next", "--all", "--client", "claude-code")).toContain("Answer from the lead: v2");
+    const [again] = JSON.parse(msh("next", "--all", "--client", "claude-code", "--json")).tasks;
+    expect(taskIn(again.dispatch.prompt)).toContain("Answer from the lead: v2");
   });
 
   it("explains wrong calls", () => {
@@ -135,7 +140,7 @@ describe("client connectors", () => {
 
     // 서브에이전트가 프롬프트의 명령 그대로를 다른 폴더, 다른 그래프 환경에서 부른다.
     for (const t of out.tasks) {
-      const done = (t.dispatch.prompt as string).split("\n").find((l) => l.startsWith("- done: "))!.slice("- done: ".length);
+      const done = taskIn(t.dispatch.prompt).split("\n").find((l) => l.startsWith("- done: "))!.slice("- done: ".length);
       const elsewhere = join(dir, "..");
       const r = spawnSync("sh", ["-c", `msh() { "$NODE" "$ENTRY" "$@"; }; ${done.replace('"..."', `"did ${t.id}"`)}`], {
         cwd: elsewhere, encoding: "utf8", env: { ...env(), NODE: process.execPath, ENTRY: CLI, MSHR_GRAPH: "other" },
@@ -303,7 +308,12 @@ it("dispatches only the requested lead node and preserves the single-task contra
   expect(commands.done).toContain(`done target --claim ${task.claim}`);
   expect(commands.fail).toContain(`fail target --claim ${task.claim}`);
   expect(task.releaseCommand).toContain(`-g review release target --claim ${task.claim}`);
-  expect(task.dispatch.message).toContain(`-g review done target --claim ${task.claim}`);
+  // 리드는 짧은 말만 옮겨 쓰고, 할 일은 서브에이전트가 꺼낸다. 배정을 잃으면 꺼낼 수 없다.
+  expect(task.dispatch.message).toMatch(/^You are running one step \("target"\)/);
+  expect(task.dispatch.message).not.toContain("use source");
+  expect(taskIn(task.dispatch.message)).toContain(`-g review done target --claim ${task.claim}`);
+  expect(taskIn(task.dispatch.message)).toContain("## Task\nuse source\n\n## Results of the steps this depends on\n\n### source (succeeded)");
+  expect(() => graph("task", "target", "--claim", "00000000-0000-4000-8000-000000000000")).toThrow(/target/);
   expect(next("target").task).toBeNull();
   const map = JSON.parse(graph("map", "--json"));
   expect(map.nodes).toContainEqual(expect.objectContaining({
@@ -379,6 +389,17 @@ it("selects T3 from nested markers and uses the underlying lead provider's effor
   expect(out.tasks[0].dispatch.arguments.target).toEqual({ options: [{ id: "effort", value: "low" }] });
 });
 
+it("tells the lead to hand out the other ready steps before doing one itself", () => {
+  writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nnodes:\n  a: { agent: "do a" }\n  b: { agent: "do b" }\n  c: { agent: "do c" }\n');
+  msh("plan");
+  msh("run", "--foreground");
+  expect(msh("next", "b")).toMatch(/also ready, and can run at the same time: a, c\..* before you start on b: msh next --all --json/);
+  expect(JSON.parse(msh("next", "--all", "--client", "codex", "--json")).tasks).toHaveLength(2);
+  msh("rerun", "a");
+  msh("run", "--foreground");
+  expect(JSON.parse(msh("next", "a", "--json"))).not.toHaveProperty("alsoReady");
+});
+
 describe("workers that take the next step themselves", () => {
   const until = (ok: () => boolean) => {
     for (let i = 0; i < 100 && !ok(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
@@ -402,7 +423,7 @@ nodes:
     until(() => (msh("status").match(/ready {2}/g) ?? []).length >= 3);
     const next = JSON.parse(msh("next", "--all", "--client", "codex", "--limit", "1", "--more", "5", "--json"));
     expect(next.hint).toContain("msh task <id>");
-    const b = worker(next.tasks[0].dispatch.message);
+    const b = worker(taskIn(next.tasks[0].dispatch.message));
     expect(b).toContain("a done. Your next step is b.");
     expect(msh("status")).toContain("codex subagent started for a");
     expect(JSON.parse(msh("status", "--json")).nodes.b).toMatchObject({ client: "codex", startedAs: "a" });
@@ -413,7 +434,7 @@ nodes:
     expect(JSON.parse(msh("wait", "--timeout", "5", "--json")).reason).toBe("agent");
     const [review] = JSON.parse(msh("next", "--all", "--client", "codex", "--json")).tasks;
     expect(review.id).toBe("review");
-    expect(worker(review.dispatch.message)).toContain("review done. next: msh wait");
+    expect(worker(taskIn(review.dispatch.message))).toContain("review done. next: msh wait");
     expect(JSON.parse(msh("wait", "--timeout", "5", "--json")).reason).toBe("done");
   });
 
@@ -423,7 +444,7 @@ nodes:
     msh("run");
     until(() => JSON.parse(msh("status", "--json")).nodes.a.status === "ready");
     const [a] = JSON.parse(msh("next", "--all", "--client", "codex", "--more", "1", "--json")).tasks;
-    expect(worker(a.dispatch.message)).toContain("a done. Your next step is b.");
+    expect(worker(taskIn(a.dispatch.message))).toContain("a done. Your next step is b.");
   });
 
   it("refuses --more where it cannot work", () => {

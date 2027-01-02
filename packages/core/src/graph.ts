@@ -113,6 +113,7 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     }
     if (node.outputs !== undefined && !(Array.isArray(node.outputs) && node.outputs.length > 0 && node.outputs.every((o) => typeof o === "string")))
       errors.push({ node: id, message: "`outputs` must be a non-empty list of file globs (relative to the project root)" });
+    else if (node.outputs?.some(inState)) errors.push({ node: id, message: `\`outputs\` has ${node.outputs.filter(inState).join(", ")}, but msh does not look at files under .mshr/, so this node would fail. Put the file elsewhere, or hand the data to later nodes with \`result\`` });
     if (node.envInputs !== undefined && !(Array.isArray(node.envInputs) && node.envInputs.every((n) => typeof n === "string" && /^[^=\0]+$/.test(n))))
       errors.push({ node: id, message: "`envInputs` must be a list of environment variable names, without values" });
     if (node.optional !== undefined && typeof node.optional !== "boolean") errors.push({ node: id, message: "`optional` must be true or false" });
@@ -438,6 +439,9 @@ export interface PlanWarning {
  * - 서로의 덜 끝난 일 때문에 실패할 수 있는 검사 (sharedCommands)
  * - agent 노드가 여럿인데 한 번에 하나씩만 돌 수 있는 그래프
  */
+/** msh의 기록 폴더 안을 가리키는 glob. 해시가 그 폴더를 빼므로(hash.ts) 파일이 있어도 없는 것으로 본다. */
+const inState = (glob: string) => /^(\.\/)?\.mshr\//.test(glob);
+
 const FILE_RE = /[\w.-]+\/[\w./-]*\.\w+|\b[\w-]+\.(?:ts|js|mjs|py|md|json|yaml|go|rs)\b/g;
 /** 읽기만 하라는 파일과 테스트 파일은 빼고, 지시문이 바꾸라는 파일들. */
 function filesToChange(text: string): Set<string> {
@@ -592,7 +596,7 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
     const checked = Object.values(nodes).some((m) => m.run !== undefined && (m.needs ?? []).includes(id));
     if (!checked && !isDynamicEach(node.each) && changesThings(node.agent ?? "")) out.push({ node: id, message: "no check runs right after this agent node; add a run node (test, lint, format check) that needs it, ideally with fixes: " + id });
     const parts = separateParts(graph, id);
-    if (parts) out.push({ node: id, message: `this agent node has parts that can be checked separately (${parts}); give each part its own agent node and check, so they run in parallel and only the one that fails is redone. Keep together what only passes together. If the parts are only known later, add a node that lists them and use each: { from: ... }` });
+    if (parts) out.push({ node: id, message: `this agent node has parts that can be checked separately (${parts}); if they do not use each other's results and each is more than a minute of work, give each its own agent node and check, so they run in parallel and only the one that fails is redone. Otherwise keep them together. If the parts are only known later, add a node that lists them and use each: { from: ... }` });
   }
   const checks = checksOf(graph);
   const alone = new Set(checks.flatMap(({ after, many }) => (many ? [] : after)));
@@ -608,6 +612,10 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
   if (stuck.length > 0) out.push({ message: `if ${fewOf(stuck.map((c) => c.id))} fail${stuck.length > 1 ? "" : "s"}, the run stops there until you send the work back; where the agent node before it can act on the output, add \`fixes\` to send it back right away (on ${stuck[0]!.id}, fixes: ${stuck[0]!.after[0]})` });
   for (const ids of sharedCommands(graph)) {
     out.push({ node: ids[0], message: `${ids.length > 1 ? `${fewOf(ids)} run the same command after different agent nodes` : "every item runs the same command"}, so a check can fail on another item's unfinished work; make each one check only its own item, and run the whole suite once after them` });
+  }
+  for (const [id, node] of Object.entries(nodes)) {
+    const unseen = (node.inputs ?? []).filter(inState);
+    if (unseen.length > 0) out.push({ node: id, message: `inputs has ${unseen.join(", ")}, but msh does not look at files under .mshr/, so a change there will not rerun this node. Put ${unseen.length > 1 ? "them" : "it"} elsewhere, or hand the data over with \`result\`` });
   }
   // 지시문이 읽으라는 파일(명세, 브리프)이 inputs에 없으면, 그 파일을 고쳐도 agent 노드는 캐시로 넘어간다.
   for (const [id, node] of agents) {
@@ -641,11 +649,13 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
     const readers = agents.filter(([, n]) => (n.needs ?? []).includes(id)).map(([a]) => a);
     if (readers.length > 0) out.push({ node: id, message: `fingerprint: exit hides this node's output from ${readers.join(", ")}, which read it: they will not rerun when the output changes but the exit code does not. Drop fingerprint here.` });
   }
-  // agent 노드가 모두 한 줄로 이어져 있으면 동시에 돌 것이 없다. 실행 중에 펼치는 each는 항목마다 노드가 생겨 나란히 돈다.
-  if (agents.length >= 3 && !agents.some(([, n]) => isDynamicEach(n.each))) {
+  // agent 노드가 모두 한 줄로 이어져 있으면 동시에 돌 것이 없고, 작업자마다 새로 시작하고 다시 읽는 시간만 는다(bench/README.md). 실행 중에 펼치는 each는 항목마다 노드가 생겨 나란히 돈다.
+  // 사이에 승인이 있거나 서로 다른 모델이나 팀에게 맡긴 것은 나눈 까닭이 따로 있다.
+  const meant = Object.values(nodes).some((n) => n.approve !== undefined) || new Set(agents.map(([, n]) => JSON.stringify([n.runner, n.model, n.team, n.role]))).size > 1;
+  if (agents.length >= 2 && !meant && !agents.some(([, n]) => isDynamicEach(n.each))) {
     const above = new Map(agents.map(([id]) => [id, ancestors(graph, id)]));
     const ordered = agents.every(([a], i) => agents.slice(i + 1).every(([b]) => above.get(a)!.has(b) || above.get(b)!.has(a)));
-    if (ordered) out.push({ message: `the ${agents.length} agent nodes can only run one at a time; split independent work so it does not wait on each other` });
+    if (ordered) out.push({ message: `the ${agents.length} agent nodes can only run one at a time, so this takes longer than one agent doing all of it: each worker starts anew and reads everything again. If parts do not need each other's results, take out the needs between them. Otherwise make them one agent node, and keep a separate one only for a part that its own check can send back, or a review of mistakes no check would catch` });
   }
   return out;
 }

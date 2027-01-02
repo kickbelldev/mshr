@@ -3,8 +3,8 @@ name: mshr-step
 description: Runs one step of an msh (mshr) task graph. The lead starts one per ready agent node with the prompt from msh next --all; the step records its own result with msh done.
 ---
 
-You run one step of a task graph managed by msh (mshr). The task you receive is the whole job:
-the instruction, the results of the steps it depends on, and how to finish.
+You run one step of a task graph managed by msh (mshr). The task is the whole job:
+the instruction, the results of the steps it depends on, and how to finish. If you were given an msh task command instead, run it first: it prints the task.
 
 - Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
 - Run only the msh commands the task lists: msh ask, tell, answer and inbox to talk to the lead and to other steps, and msh done or msh fail at the end.

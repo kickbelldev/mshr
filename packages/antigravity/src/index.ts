@@ -64,7 +64,7 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
     // msh가 노드마다 자기 worktree를 관리한다: Antigravity의 branch(별도 worktree)는 쓰지 않는다.
     workspace: "inherit",
     ...(!own && !exactTier && model ? { model } : {}),
-    prompt: task.prompt,
+    prompt: task.brief,
   };
 }
 

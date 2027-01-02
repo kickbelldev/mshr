@@ -1,6 +1,6 @@
-import { rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { claimNext, type AgentTask } from "./agent.js";
+import { checkAssignment, claimNext, type AgentTask } from "./agent.js";
 import { transition } from "./assign.js";
 import { finishCommands, mshCommand, talkCommands } from "./commands.js";
 import { awaitsAnswer } from "./message-log.js";
@@ -8,7 +8,7 @@ import { resultFile, writeUpstream } from "./exec.js";
 import { MODEL_TIERS, type ModelTier } from "./model.js";
 import { readNotes } from "./notes.js";
 import type { PluginSetup } from "./plugin-setup.js";
-import { buildPrompt, routeOf } from "./runners.js";
+import { buildPrompt, routeOf, stepLine } from "./runners.js";
 import { upper } from "./upper.js";
 import type { TimedEvent } from "./events.js";
 import { eventsSincePlan } from "./plan.js";
@@ -108,8 +108,8 @@ export function clientGuide(name: string, intro: string, dispatch: string, setup
  * 노드 하나를 맡는 서브에이전트 정의의 본문 (커넥터마다 정의 파일 형식은 달라도 지시는 같다).
  * 서브에이전트가 받는 작업(프롬프트) 자체에 할 일과 끝내는 명령이 다 들어 있으니, 여기서는 지켜야 할 규칙만 말한다.
  */
-export const STEP_AGENT_INSTRUCTIONS = `You run one step of a task graph managed by msh (mshr). The task you receive is the whole job:
-the instruction, the results of the steps it depends on, and how to finish.
+export const STEP_AGENT_INSTRUCTIONS = `You run one step of a task graph managed by msh (mshr). The task is the whole job:
+the instruction, the results of the steps it depends on, and how to finish. If you were given an msh task command instead, run it first: it prints the task.
 
 - Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
 - Run only the msh commands the task lists: msh ask, tell, answer and inbox to talk to the lead and to other steps, and msh done or msh fail at the end.
@@ -180,8 +180,13 @@ export interface ClientTask {
   model?: string;
   /** 이 배정의 claim 토큰. 서브에이전트가 끝내지 못하고 멈췄을 때 리드가 이것으로 대신 끝낸다. */
   claim: string;
-  /** 서브에이전트에게 그대로 줄 프롬프트. 끝에 이 배정을 끝내는 msh done/fail 명령이 들어 있다. */
+  /** 서브에이전트가 할 일 전부. 끝에 이 배정을 끝내는 msh done/fail 명령이 들어 있다. */
   prompt: string;
+  /**
+   * prompt를 대신하는 짧은 말: 어느 작업인지와, prompt를 꺼내는 msh 명령. 리드가 띄우는 서브에이전트에는 이것을 준다.
+   * 리드는 넘기는 말을 한 글자씩 다시 써야 하므로, prompt를 그대로 주면 작업마다 몇 초와 천 토큰쯤이 더 든다.
+   */
+  brief: string;
   /** 이 노드의 이전 서브에이전트를 먼저 멈추라는 안내 (리드에게만. 프롬프트에는 넣지 않는다). */
   stopFirst?: string;
   team?: string;
@@ -189,7 +194,7 @@ export interface ClientTask {
 }
 
 export type ClaimedClientTask = ClientTask & { releaseCommand: string };
-export type DispatchedClientTask = Omit<ClaimedClientTask, "prompt"> & { dispatch: Record<string, unknown>; notices?: string[] };
+export type DispatchedClientTask = Omit<ClaimedClientTask, "prompt" | "brief"> & { dispatch: Record<string, unknown>; notices?: string[] };
 
 export interface ClaimForClientOptions {
   /** 한 번에 가져갈 최대 개수. 없으면 준비된 리드 몫 전부. */
@@ -262,7 +267,7 @@ function dispatchTask(connector: ClientConnector, task: ClaimedClientTask, ctx: 
       ctx.onNotice?.(message);
     },
   });
-  const { prompt: _prompt, ...claim } = task;
+  const { prompt: _prompt, brief: _brief, ...claim } = task;
   return { ...claim, dispatch, ...(notices.length ? { notices } : {}) };
 }
 
@@ -302,10 +307,16 @@ function clientTask(store: Store, task: AgentTask, leadSleeps: boolean, more: nu
     finish,
     talk,
   });
+  writeFileSync(promptFile(store, task.id, task.claim), prompt);
   return {
     id: task.id,
     title: titleOf(task),
     claim: task.claim,
+    brief: [
+      stepLine(task.id, task.title ? titleOf(task) : undefined),
+      "Your whole task is kept in msh: what to do, the results you need, and how to finish. Run this command first, then do what it prints:",
+      mshCommand(`task ${task.id} --claim ${task.claim}`, target.graph, store.root),
+    ].join("\n"),
     releaseCommand: mshCommand(`release ${task.id} --claim ${task.claim}`, store.graph ?? "main", store.root),
     ...(task.model ? { model: task.model } : {}),
     prompt,
@@ -313,6 +324,15 @@ function clientTask(store: Store, task: AgentTask, leadSleeps: boolean, more: nu
     ...(task.team ? { team: task.team } : {}),
     ...(task.role ? { role: task.role } : {}),
   };
+}
+
+const promptFile = (store: Store, id: string, claim: string) => join(store.runDir(id), `task-${claim}.md`);
+
+/** brief를 받은 서브에이전트가 꺼내는 할 일. 그 배정을 아직 쥐고 있을 때만 준다. 넘긴 배정이 아니면 undefined. */
+export function handedPrompt(store: Store, id: string, claim: string): string | undefined {
+  checkAssignment(deriveState(store.events()), id, { claim }, "fail");
+  const path = promptFile(store, id, claim);
+  return existsSync(path) ? readFileSync(path, "utf8") : undefined;
 }
 
 /**

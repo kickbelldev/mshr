@@ -60,7 +60,7 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
     description: subagentTitle(task),
     ...(model ? { model } : {}),
     run_in_background: true,
-    prompt: task.prompt,
+    prompt: task.brief,
   };
 }
 
