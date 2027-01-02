@@ -8,7 +8,7 @@ description: Plan work as an msh graph before starting when agents can do parts 
 A graph saves time only when agents work at the same time. Every agent step costs a start of about half a minute and reads its files anew, so steps that merely follow one another are slower and cost more than one agent doing them. Use a graph when at least one of these holds:
 
 - Two or more parts, each more than a minute of work, can be done side by side.
-- There are three or more independent checks, or a check whose failure should send the work back.
+- There are three or more independent checks, or getting it right will likely take several rounds of fixing and checking. One test run after a small fix is not a reason.
 - The user has to approve something on the way, or the work must survive this conversation or be handed over.
 
 Otherwise do the work directly. If the user asks for msh on a small piece of work, plan one agent node and its checks, and do that node yourself with `msh next <id>`.

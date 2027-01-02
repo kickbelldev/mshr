@@ -1,6 +1,7 @@
 /** 리드에게 하는 말. 에이전트만 읽으므로 영어로 쓰고 옮기지 않는다. */
 import { join } from "node:path";
 import { isLoose, listWorks, placesOf, workDir, workGraph } from "@mshr/project";
+import guide from "../../../../../skills/run-task-graph/SKILL.md";
 import type { Record_ } from "./lead-file.js";
 
 /** 대화를 여는 글. */
@@ -39,22 +40,68 @@ ${joined === "taken" ? `- The user says the earlier agent no longer works on thi
 ` : `- Leave a step alone if someone still holds it (claimed or running). If the graph changes in ways you did not cause, another agent is still leading it: stop and tell the user.
 `}${appOnly({ agent })}`;
 
+/** 언제 그래프를 쓰는가. 기준은 스킬의 첫 목록에만 있고, 여기서는 그대로 옮긴다. */
+export const WORTH_A_GRAPH = /^# .*\n+([^]*?\n(?:- .*\n)+)/m.exec(guide)![1]!.trim();
+
+/**
+ * 일의 크기에 맞는 길. 혼자 할 일도 한 단계짜리 계획으로 적게 한다: 지도의 카드, 확인, 바로 반영, 다시 돌리기가 그래프로 하는 일과 똑같이 된다.
+ * 리드가 스킬을 읽지 않고도 할 수 있게 그 계획의 모양은 여기에 다 적는다. file: 계획을 적을 파일.
+ */
+const sizing = (file: string) => `## How to do it
+
+Pick one of three ways by what the request needs.
+
+1. Only an answer (a question, an explanation, how something works): answer it. Make no plan and change no file. The user reads your last message, so put the whole answer there.
+2. Work you can do alone: do it yourself as a plan of one step, as shown below. Do not read \`msh skill\` for this, and start no subagents.
+3. Work that is worth a graph: run \`msh skill\` first and follow it. Write the graph file to ${file}.
+
+${WORTH_A_GRAPH}
+
+If none of these holds, it is the second way, even if the change touches several files.
+
+### A plan of one step
+
+The user follows the work from this plan, so make it as soon as you know what to do and how to check it. Write ${file}:
+
+\`\`\`yaml
+version: 1
+title: <what the user asked for, in one line>
+nodes:
+  work:
+    title: <the action and its subject, in a few words>
+    agent: <what to do, and what is true once it is done>
+  check:
+    title: <what is checked, in a few words>
+    run: <the command that shows the work is right, such as the tests it touches>
+    needs: [work]
+    fixes: work
+\`\`\`
+
+Write the titles in the user's language. Leave \`check\` out if no command can show that the work is right.
+- Take the step: \`msh plan "${file}" && msh run && msh wait && msh next work\`. Then do the work.
+- Finish with the \`msh done\` command that \`msh next\` printed, and \`&& msh wait\` after it. This runs the check, so do not run the same command yourself just before. If the check fails, \`msh next work\` gives you the step back with the reason.
+- If it turns out to be worth a graph after all, go on the third way: \`msh skill\` says how to add steps.`;
+
 const planning = ({ id, text, folders, trees, review, skills, schedule, at, limit, agent }: Record_) => `The user made this request in the mshr desktop app:
 
 <request>
 ${text.trim()}
 </request>
 
-Lead this work as an msh (mshr) task graph. Run \`msh skill\` first and follow it.
-- Always plan a graph, even for small work: the app shows the user your progress from it. Write the graph file to ${join(workDir(id), "graph.yaml")}.
+See it through to the end. msh (mshr) keeps the plan, and the app shows the user your progress from it.
+
+${sizing(join(workDir(id), "graph.yaml"))}
+
+## In this app
+
 - msh already points at this request's own graph. Do not pass -g or -C.
-${isLoose({ id, folders }) ? LOOSE : ""}${folders.length > 1 ? spanning(placesOf({ folders, trees })) : ""}${trees?.length ? parted(trees.map((tree) => tree.repo)) : ""}${appOnly({ agent })}${schedule ? scheduled(schedule, at) : ""}${skills?.length ? withSkills(skills) : ""}${limit === undefined ? "" : LIMITED}${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language. Name the files the user should open, if there are any.`;
+${isLoose({ id, folders }) ? LOOSE : ""}${folders.length > 1 ? spanning(placesOf({ folders, trees })) : ""}${trees?.length ? parted(trees.map((tree) => tree.repo)) : ""}${appOnly({ agent })}${schedule ? scheduled(schedule, at) : ""}${skills?.length ? withSkills(skills) : ""}${limit === undefined ? "" : LIMITED}${review ? PLAN_ONLY : ""}- When the work is finished, end with a short report in the user's language. Name the files the user should open, if there are any.`;
 
 /** 예약한 때가 되어 앱이 맡긴 일. 되풀이하는 일이면 지난번 것을 찾아볼 수 있게 한다. */
 function scheduled(schedule: string, at: number): string {
   // id는 초까지만 차례를 말해 주므로 맡긴 때로 견준다.
   const last = listWorks().filter((work) => work.schedule === schedule && work.at < at).sort((a, b) => b.at - a.at)[0];
-  return `- The app started this at a time the user set in advance, so they may be away. Decide what you can on your own, and ask only when going on without an answer could do harm.
+  return `- The app started this at a time the user set in advance, so they may be away. Decide what you can on your own, and ask only when going on without an answer could do harm. Make a plan even if the request only needs an answer, with the answer as the summary of its step: a later run may look back at it.
 ${last ? `- This request runs again and again. The run before this one is the graph ${workGraph(last.id)}: \`msh -g ${workGraph(last.id)} status\` shows what it did. Look back, without changing it, if the user should hear only what is new.
 ` : ""}`;
 }
@@ -66,7 +113,7 @@ const LOOSE = `- The user gave no folder. You start in an empty folder that the 
 /** 여러 저장소나 폴더에 걸친 일. */
 const spanning = ([first, ...rest]: string[]) => `- This work may span these folders:
 ${[`${first} (you start here)`, ...rest].map((folder) => `  - ${folder}`).join("\n")}
-  Make one graph for all of them. Set each node's cwd to the folder it works in. Paths and globs in the graph file are relative to the first folder, so write ../ paths to reach the others. Before planning, read the AGENTS.md or CLAUDE.md of every folder you will change.
+  Make one plan for all of them. Set each node's cwd to the folder it works in. Paths and globs in the plan are relative to the first folder, so write ../ paths to reach the others. Before planning, read the AGENTS.md or CLAUDE.md of every folder you will change.
 `;
 
 /** worktree에서 일할 때. */
@@ -106,7 +153,7 @@ const LIMITED = `- The user set a cost limit on this work. It counts what you an
 `;
 
 /** 계획을 먼저 보기로 했을 때. */
-const PLAN_ONLY = `- The user wants to look over the plan before any work starts. Run msh plan, then end your turn: do not run msh run, claim a step or edit files. In one or two sentences, in the user's language, say how you split the work. The app starts you again when the user agrees or asks for changes.
+const PLAN_ONLY = `- The user wants to look over the plan before any work starts. If anything will be changed or made, however small, make the plan and run only msh plan, then end your turn: do not run msh run, claim a step or edit files. In one or two sentences, in the user's language, say how you split the work. The app starts you again when the user agrees or asks for changes.
 `;
 
 export const followUp = (text: string, { review, makes }: Record_) => makes ? `The user wrote in the mshr desktop app about the new skill:
@@ -119,7 +166,7 @@ ${SKILL_RULES}` : `The user wrote in the mshr desktop app:
 ${text.trim()}
 
 ${review ? `The user has not agreed to the plan yet. Change the plan to match, then stop again:
-${PLAN_ONLY}` : ""}If this needs work, add it to this request's msh graph (msh patch, or a new msh plan once the graph is finished) so the user can follow it. End with a short report in the user's language.`;
+${PLAN_ONLY}` : ""}If this only needs an answer, answer it. If it needs work, pick the way by its size again: one step you do yourself, or more when it is worth a graph. Add it to this request's msh graph (msh patch, or a new msh plan once the graph is finished) so the user can follow it. End with a short report in the user's language.`;
 
 /** 사용자가 계획대로 시작하라고 했다. */
 export const AGREED = "The user looked over the plan and agreed to it. Start the work now, and lead it to the end.";

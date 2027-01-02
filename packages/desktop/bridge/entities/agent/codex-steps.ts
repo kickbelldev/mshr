@@ -1,5 +1,5 @@
 /**
- * Codex 서브에이전트가 한 일. codex exec --json은 서브에이전트를 띄웠다는 것과 그 대화의 번호만 알려 준다. 한 일은 Codex가 대화마다
+ * Codex 서브에이전트와, 태스크를 직접 맡은 리드가 한 일. codex exec --json은 서브에이전트를 띄웠다는 것과 그 대화의 번호만 알려 준다. 리드가 고친 파일도 이름만 알려 준다. 한 일은 Codex가 대화마다
  * 따로 남기는 기록(<CODEX_HOME>/sessions/<날짜>/rollout-<시각>-<번호>.jsonl)에 있고, 여기서는 읽기만 한다. (codex 0.180에서 확인)
  */
 import { readdirSync } from "node:fs";
@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { namesTask } from "@mshr/codex";
 import { physical } from "@mshr/core";
 import { Lines } from "../../lib/lines.js";
-import { hidden, kept, parsed, ranIn, short, takenBy, taskIn, wroteBy, type Did, type Folders, type How, type Step, type Wrote } from "./steps.js";
+import { heldAfter, hidden, kept, parsed, ranIn, short, takenBy, taskIn, wroteBy, type Did, type Folders, type How, type Step, type Wrote } from "./steps.js";
 
 type Json = Record<string, any>;
 
@@ -73,7 +73,7 @@ interface Turn { task?: string; since: string; list: Step[]; wrote: Set<string> 
 
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** 서브에이전트 하나의 대화. 하나를 끝내고 스스로 다음 태스크를 가져가기도 한다(takenBy). */
+/** 에이전트 하나의 대화. 서브에이전트는 하나를 끝내고 스스로 다음 태스크를 가져가기도 한다(takenBy). lead: 리드의 대화라, 직접 맡았을 때만 태스크가 있다(heldAfter). */
 class Thread {
   private lines?: Lines;
   private name = "";
@@ -82,7 +82,7 @@ class Thread {
   /** 아직 끝나지 않은 호출 */
   private open = new Map<string, Did[]>();
 
-  constructor(private home: string, private id: string, task: string | undefined, private folders: Folders) {
+  constructor(private home: string, private id: string, task: string | undefined, private folders: Folders, private lead = false) {
     this.turns = [{ task, since: "", list: [], wrote: new Set() }];
   }
 
@@ -105,7 +105,7 @@ class Thread {
 
   /** 그 태스크를 한 동안들. 기록을 찾지 못했으면 없다. */
   of(task: string): { since: string; steps: Step[]; wrote: ReadonlySet<string> }[] {
-    return this.turns.filter((turn) => this.lines && (turn.task === undefined ? namesTask(this.name, task) : turn.task === task))
+    return this.turns.filter((turn) => this.lines && (turn.task === undefined ? !this.lead && namesTask(this.name, task) : turn.task === task))
       .map((turn) => ({ ...turn, steps: turn === this.now ? [...turn.list, ...[...this.open.values()].flat()] : turn.list }));
   }
 
@@ -123,7 +123,7 @@ class Thread {
 
   private called(item: Json): void {
     // 맡긴 말이 암호가 아니면 이름보다 확실하다. 리드의 대화를 물려받았으면 남에게 간 말도 있다.
-    if (item.type === "agent_message" && basename(item.recipient ?? "") === this.name) this.turns[0].task ??= taskIn(textOf(item.content));
+    if (!this.lead && item.type === "agent_message" && basename(item.recipient ?? "") === this.name) this.turns[0].task ??= taskIn(textOf(item.content));
     if (item.type === "custom_tool_call" || item.type === "function_call") {
       const doing = starting(item);
       if (doing.length) this.open.clear();
@@ -156,13 +156,15 @@ class Thread {
         const output = kept(item.aggregated_output ?? "");
         const parts: Json[] = item.parsed_cmd ?? [];
         // 이름을 알려 주지 않은 서브에이전트도 결과를 적을 때는 어느 태스크인지 안다.
-        this.now.task ??= /\bmsh\S*\s(?:.*\s)?(?:done|fail)\s+(\S+)\s+--claim/.exec(command)?.[1];
+        if (!this.lead) this.now.task ??= /\bmsh\S*\s(?:.*\s)?(?:done|fail)\s+(\S+)\s+--claim/.exec(command)?.[1];
         const only = (type: string) => parts.length > 0 && parts.every((part) => part.type === type);
         if (!failed && only("read")) for (const part of parts) add("read", this.inside(part.path));
         else if (!failed && only("search") && parts[0]!.query) add("search", parts[0]!.query);
         else {
-          const next = takenBy(add("run", command, { output, ...(writes ? { writes } : {}) }));
-          if (next !== undefined) this.turns.push({ task: next, since: at, list: [], wrote: new Set() });
+          const did = add("run", command, { output, ...(writes ? { writes } : {}) });
+          const taken = takenBy(did);
+          const next = this.lead ? heldAfter(did, this.now.task) : taken !== undefined && { task: taken };
+          if (next) this.turns.push({ ...next, since: at, list: [], wrote: new Set() });
         }
         for (const [call, doing] of this.open) this.open.set(call, doing.filter((did) => did.what !== command));
         break;
@@ -208,7 +210,7 @@ export class CodexLead {
     return this.folders[0]?.path ?? "/";
   }
 
-  /** 그 태스크를 마지막으로 맡은 서브에이전트가 한 일. 누가 맡았는지, 그 기록이 어디 있는지 모르면 undefined. */
+  /** 그 태스크를 마지막으로 맡은 서브에이전트나 리드가 한 일. 누가 맡았는지, 그 기록이 어디 있는지 모르면 undefined. */
   of(task: string): Step[] | undefined {
     this.read();
     return this.turns(task).at(-1)?.steps;
@@ -241,7 +243,8 @@ export class CodexLead {
 
   private read(): void {
     for (const line of this.lines.read()) {
-      const { type, item } = parsed(line) ?? {};
+      const { type, item, thread_id: lead } = parsed(line) ?? {};
+      if (type === "thread.started" && !this.threads.has(lead)) this.threads.set(lead, new Thread(this.home, lead, undefined, this.folders, true));
       if (type === "item.completed" && item?.type === "file_change" && item.status !== "failed") for (const { path } of item.changes ?? []) this.mine.add(physical(resolve(this.cwd, path)));
       if (type === "item.completed" && item?.type === "command_execution") for (const { at } of ranIn(unwrapped(item.command ?? ""), this.cwd, this.folders).writes ?? []) this.mine.add(at);
       if (item?.type !== "collab_tool_call" || item.tool !== "spawn_agent") continue;

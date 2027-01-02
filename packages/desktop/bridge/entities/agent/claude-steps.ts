@@ -3,7 +3,7 @@ import { physical } from "@mshr/core";
 import { isInside } from "@mshr/project";
 import { Lines } from "../../lib/lines.js";
 import { writesIn } from "./shell-writes.js";
-import { kept, parsed, ranIn, short, takenBy, taskIn, wroteBy, type Did, type Folders, type How, type Step, type Wrote } from "./steps.js";
+import { heldAfter, kept, parsed, ranIn, short, takenBy, taskIn, wroteBy, type Did, type Folders, type How, type Step, type Wrote } from "./steps.js";
 
 type Json = Record<string, any>;
 
@@ -68,7 +68,7 @@ class Steps {
 /**
  * 태스크를 맡은 서브에이전트가 한 일. 리드(claude -p)가 찍은 기록에 서브에이전트의 줄도 함께 있고, 그 줄에는
  * 서브에이전트를 띄운 Agent 호출의 번호(parent_tool_use_id)가 붙어 있다. 그 호출이 어느 태스크였는지는 맡긴 말이 말해 준다.
- * 하나를 끝내고 스스로 다음 태스크를 가져가기도 한다(takenBy).
+ * 하나를 끝내고 스스로 다음 태스크를 가져가기도 한다(takenBy). 작은 일은 리드가 직접 맡아 한다(heldAfter).
  */
 export class ClaudeLead {
   private lines: Lines;
@@ -80,6 +80,8 @@ export class ClaudeLead {
   private open = new Map();
   /** 리드가 태스크 밖에서 한 일. 고친 파일만 본다. */
   private mine = new Steps(this.open);
+  /** 리드가 직접 맡아 하고 있는 태스크 */
+  private held?: string;
   /** 서브에이전트의 명령은 언제나 리드가 시작한 폴더에서 시작한다. */
   private cwd?: string;
 
@@ -87,7 +89,7 @@ export class ClaudeLead {
     this.lines = new Lines(path);
   }
 
-  /** 그 태스크를 마지막으로 맡은 서브에이전트가 한 일. 맡긴 기록이 없으면 undefined. */
+  /** 그 태스크를 마지막으로 맡은 서브에이전트나 리드가 한 일. 맡긴 기록이 없으면 undefined. */
   of(task: string): Step[] | undefined {
     this.read();
     return this.tasks.get(task)?.list;
@@ -105,7 +107,7 @@ export class ClaudeLead {
     return this.owner.get(this.calls.get(agent) ?? "");
   }
 
-  /** 리드가 직접 고친 파일. */
+  /** 리드가 태스크 밖에서 고친 파일. */
   own(): ReadonlySet<string> {
     this.read();
     return this.mine.wrote;
@@ -125,8 +127,11 @@ export class ClaudeLead {
     for (const part of partsOf(event)) {
       if (part.type === "tool_use" && (part.name === "Agent" || part.name === "Task")) this.hand(part, task);
       if (!event?.parent_tool_use_id) {
-        this.mine.add(event!, part, this.folders, this.cwd);
+        const did = (this.tasks.get(this.held ?? "") ?? this.mine).add(event!, part, this.folders, this.cwd);
         this.mine.list = [];
+        const now = did && heldAfter(did, this.held);
+        if (now) this.held = now.task;
+        if (now?.task !== undefined) this.begin(now.task);
         continue;
       }
       const did = steps?.add(event, part, this.folders, this.cwd);
@@ -137,13 +142,19 @@ export class ClaudeLead {
 
   private hand(part: Json, within?: string): void {
     const task = taskIn(part.input?.prompt);
-    if (within !== undefined) this.owner.set(part.id, within);
-    else if (task !== undefined) this.start(part.id, task);
+    if (within === undefined && task !== undefined) return this.start(part.id, task);
+    // 리드가 직접 하는 태스크를 거들라고 띄운 것도 그 태스크의 일이다.
+    const its = within ?? this.held;
+    if (its !== undefined) this.owner.set(part.id, its);
   }
 
   /** 이 서브에이전트가 이제부터 하는 일은 이 태스크의 것이다. 다시 맡겼으면 새로 시작한다. */
   private start(agent: string, task: string): void {
     this.owner.set(agent, task);
+    this.begin(task);
+  }
+
+  private begin(task: string): void {
     this.tasks.set(task, new Steps(this.open, this.tasks.get(task)?.wrote));
   }
 }

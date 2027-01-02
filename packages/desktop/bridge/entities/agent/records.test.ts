@@ -75,6 +75,37 @@ it("counts the files a command says it writes, from the folder it is in", () => 
   expect(wrote).not.toContain("/work/shop/no.ts");
 });
 
+/** msh next가 리드에게 찍는 글 */
+const TAKEN = "agent node ready. next: msh next\n\nnode: fix\ntitle: 고치기\ninstruction: 고쳐라\nwhen finished: msh done fix --claim secret --summary \"...\"\nif you cannot finish it: msh fail fix --claim secret --reason \"...\"";
+
+it("shows what a Claude lead does on a task it took itself, and only while it has it", () => {
+  let n = 0;
+  const said = (text: string) => ({ type: "assistant", message: { content: [{ type: "text", text }] } });
+  const call = (name: string, input: object, content = "ok", more: object = {}) => {
+    const id = `t${n++}`;
+    return [{ type: "assistant", ...more, message: { content: [{ type: "tool_use", id, name, input }] } }, { type: "user", ...more, message: { content: [{ type: "tool_result", tool_use_id: id, content }] } }];
+  };
+  const take = call("Bash", { command: 'msh plan "/w/graph.yaml" && msh run && msh wait && msh next fix' }, TAKEN);
+  const edit = (path: string) => call("Edit", { file_path: `/work/shop/${path}`, old_string: "a", new_string: "b" });
+  const at = viewed({ lead: { agent: "claude", events } });
+  const see = (id = "fix") => brief(records.of(node("work", 0, id), at).steps);
+  writeFileSync(events, lines(...call("Read", { file_path: "/work/shop/a.ts" })));
+  expect(see()).toBeUndefined();
+  appendFileSync(events, lines(...take, said("고칠게요."), ...edit("a.ts"), ...call("Agent", { prompt: "찾아봐" }), ...call("Agent", { prompt: buildPrompt({ id: "other", instruction: "만들기", upstream: [] }) })));
+  expect(see()).toEqual(["고칠게요.", "edit a.ts done", "other Agent done", "other Agent done"]);
+  // 거들라고 띄운 것은 이 태스크의 일이고, 다른 태스크를 맡긴 것은 그 태스크의 일이다.
+  const [helper, other] = [`t${n - 2}`, `t${n - 1}`];
+  appendFileSync(events, lines(...call("Read", { file_path: "/work/shop/b.ts" }, "", { parent_tool_use_id: helper }), ...call("Read", { file_path: "/work/shop/c.ts" }, "", { parent_tool_use_id: other })));
+  expect([see()!.at(-1), see("other")]).toEqual(["read b.ts done", ["read c.ts done"]]);
+  appendFileSync(events, lines(...call("Bash", { command: "msh done fix --claim secret --summary ok && msh wait" }), said("다 했어요."), ...edit("later.ts")));
+  expect(see()!.at(-1)).toBe("run msh done fix --claim … --summary ok && msh wait done");
+  // 확인이 실패해 다시 맡으면 새로 시작하고, 고친 파일은 이어서 센다.
+  appendFileSync(events, lines(...call("Bash", { command: "msh next fix" }, TAKEN), ...edit("b.ts")));
+  expect(see()).toEqual(["edit b.ts done"]);
+  expect([...records.wrote([node("work", 0, "fix")], at).get("fix")!]).toEqual(["/work/shop/a.ts", "/work/shop/b.ts"]);
+  expect(records.all([], at)).toContain("/work/shop/later.ts");
+});
+
 /** codex 0.180이 남긴 것에서 쓰는 줄과 값만 추렸다. */
 it("knows which task a Claude subagent has, by the number the tool hook gives", () => {
   const at = { lead: { agent: "claude" as const, events } };
@@ -138,6 +169,18 @@ describe("a subagent that a Codex lead started", () => {
     expect(brief(see())!.slice(0, 2)).toEqual(["장바구니", "write a.txt done"]);
     const all = records.wrote([node("work", 0, "pay"), node("work")], viewed({ lead: { agent: "codex", events } }));
     expect([...all].map(([id, paths]) => [id, [...paths]])).toEqual([["cart-page", ["/work/shop/a.txt"]], ["pay", ["/work/shop/b.txt"]]]);
+  });
+
+  it("shows what the lead does on a task it took itself, from the lead's own conversation", () => {
+    const wrote = (path: string) => item({ type: "FileChange", id: path, status: "completed", changes: { [path]: { type: "add", content: "new\n" } } });
+    writeFileSync(events, lines({ type: "thread.started", thread_id: THREAD }));
+    writeFileSync(rollout(), lines({ type: "session_meta", payload: { id: THREAD, cwd: "/work/shop", source: "exec" } }, said("먼저 볼게요."), ran("msh run && msh wait && msh next fix", 0, TAKEN), said("고칠게요."), wrote("a.txt")));
+    expect(brief(see("fix"))).toEqual(["고칠게요.", "write a.txt done"]);
+    expect(see("fix")![1]).toMatchObject({ change: [["", "new\n"]] });
+    appendFileSync(rollout(), lines(ran("msh done fix --claim secret && msh wait", 0, ""), said("다 했어요."), wrote("later.txt")));
+    expect(brief(see("fix"))!.slice(2)).toEqual(["run msh done fix --claim … && msh wait done"]);
+    // 다른 태스크를 맡은 기록은 없다.
+    expect(see("cart-page")).toBeUndefined();
   });
 
   it("tells which files each task changed, through a second try", () => {
