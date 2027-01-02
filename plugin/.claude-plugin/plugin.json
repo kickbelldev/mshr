@@ -23,5 +23,18 @@
       ]
     }
   },
-  "icon": "./assets/icon.png"
+  "icon": "./assets/icon.png",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$MSHR_NODE$MSHR_GRAPH\" ] || echo 'mshr is installed: agents can work on separate parts of a request at the same time. If this request, or a later one, asks for three or more things to be written that do not need each other (modules, features, documents, pages), or an earlier msh graph was left unfinished, the mshr:run-task-graph skill says whether a graph is worth it and how to run one; read it before you start. Questions, small fixes and work that runs through the same files need no graph.'"
+          }
+        ]
+      }
+    ]
+  }
 }
