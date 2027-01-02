@@ -118,7 +118,8 @@ describe("Leads", () => {
     expect(prompt).toContain(join(workDir(id), "graph.yaml"));
     expect(prompt).not.toContain("may span");
     // 언제 그래프를 쓰는지는 스킬이 정한다.
-    expect(WORTH_A_GRAPH).toMatch(/^A graph saves time only[^]*holds:\n\n(- .+\n){2}- .+$/);
+    expect(WORTH_A_GRAPH).toMatch(/^A graph saves time only[^]*holds:\n\n(- .+(\n|$)){2,}/);
+    expect(WORTH_A_GRAPH).not.toMatch(/Otherwise do the work directly|^#/m);
     expect(prompt).toContain(`\n${WORTH_A_GRAPH}\n`);
     expect(argv).toContain("--session-id");
     expect(argv.slice(argv.indexOf("--add-dir"), argv.indexOf("--output-format"))).toEqual(["--add-dir", workDir(id)]);
