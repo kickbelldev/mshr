@@ -1,6 +1,6 @@
 {
   "name": "@mshr/term-t3code",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "T3 Code adapter for mshr members (threads on the local t3 server, experimental)",
   "keywords": [
     "mshr",

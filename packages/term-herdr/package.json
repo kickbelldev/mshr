@@ -1,6 +1,6 @@
 {
   "name": "@mshr/term-herdr",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "herdr terminal adapter for mshr members",
   "keywords": [
     "mshr",

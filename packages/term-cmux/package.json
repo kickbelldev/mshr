@@ -1,6 +1,6 @@
 {
   "name": "@mshr/term-cmux",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "cmux terminal adapter for mshr members (macOS, experimental)",
   "keywords": [
     "mshr",

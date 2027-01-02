@@ -1,6 +1,6 @@
 {
   "name": "@mshr/project",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "The project layer of mshr: projects, works, worktrees and skills that outlive a single task graph.",
   "keywords": [
     "mshr",
