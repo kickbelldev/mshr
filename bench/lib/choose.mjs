@@ -40,7 +40,7 @@ export async function choose({ agent, name, choice, rep }, { place, model, effor
   spawnSync("msh", ["stop"], { cwd: dir, env, stdio: "ignore", timeout: 20_000 });
   const text = readFileSync(join(out, "steps.jsonl"), "utf8");
   const usage = agent === "claude" ? claudeUsage(text) : codexUsage(text, []);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   const result = { agent, model, name, rep, wants: choice.wants, read: usage.readSkill, chose: chose ?? "none", seconds: (ended.finished - ended.started) / 1000, ...(ended.late ? { late: true } : {}), ...(ended.cut ? {} : { error: usage.broken }) };
   // 한도 같은 것으로 못 본 차례는 남기지 않아 다음에 다시 본다.
   if (!result.error) writeFileSync(join(out, "choice.json"), `${JSON.stringify(result, null, 2)}\n`);

@@ -55,7 +55,7 @@ async function withPlace(results, use) {
   const place = { results, work: join(base, "work"), tools: join(base, "tools"), state: join(base, "state"), temp: join(base, "temp"), programs: { node: process.execPath, [o.agent]: which(o.agent) } };
   mkdirSync(results, { recursive: true });
   layTools(place, resolve(o.mshr ?? join(here(import.meta.url), "..")));
-  try { await use(place); } finally { rmSync(base, { recursive: true, force: true }); }
+  try { await use(place); } finally { rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 }
 
 const run = () => withPlace(results, async (place) => {

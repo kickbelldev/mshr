@@ -100,6 +100,6 @@ export async function runOnce(cell, task, { place, model, effort, from = [] }) {
   writeFileSync(join(out, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
   // 만든 것과 그래프의 기록을 남긴다. 채점을 고치면 다시 채점하고, 이어지는 일이 여기서 시작한다.
   cpSync(dir, join(out, "folder"), { recursive: true, filter: (path) => !/\/(\.git|node_modules)$/.test(path) });
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   return result;
 }
