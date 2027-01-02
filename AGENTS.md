@@ -29,6 +29,6 @@
 - 플러그인 번들·스킬·에이전트 정의는 생성물이다. CLI와 의존 패키지, `skills/`, 커넥터의 `plugin.agents()`를 수정한 뒤 `pnpm bundle`로 `plugin/`과 `plugin-antigravity/`를 갱신한다. `lib/THIRD-PARTY-NOTICES.txt`도 번들러가 실제로 묶인 패키지에서 만든다(`scripts/notices.mjs`). 번들러는 플러그인 매니페스트 버전도 `packages/cli/package.json`에 맞춘다.
 - 루트에서 `pnpm verify`와 `pnpm typecheck`를 실행한다. `verify`는 빌드, 타입 검사, 플러그인 갱신, 테스트 순으로 실행한다. 바뀐 생성물도 커밋한다. CI의 `pnpm test`는 번들을 갱신하지 않고 소스와 일치하는지 검사한다.
 - 지도 화면의 배치·스크롤·포커스는 `packages/ui/src/view.browser.test.ts`가 실제 브라우저에서 검증한다. CI는 현재 Playwright 버전에 맞는 Chromium을 설치한다. 로컬에서는 설치된 Chrome도 쓸 수 있다.
-- 데스크톱 앱의 Rust 쪽은 `pnpm verify`가 보지 않는다. `packages/desktop/src`나 `words/`, `*.fixture.json`을 고치면 `packages/desktop`에서 `cargo test`를 돌린다. CI는 PR마다 Ubuntu에서, 배포 태그에서는 macOS에서도 돌린다.
+- 데스크톱 앱의 Rust 쪽은 `pnpm verify`가 보지 않는다. `packages/desktop/src`나 `words/`, `*.fixture.json`을 고치면 `packages/desktop`에서 `cargo test`를 돌린다. CI는 Ubuntu에서만 돌린다.
 - 루트의 `mshr.yaml`은 같은 검사를 msh로 돌린다(`msh plan && msh run && msh wait`). Rust 쪽도 돌리지만, `cargo`나 Linux의 화면 라이브러리가 없으면 그 노드만 `skipped`로 남는다. 노드의 `inputs`에 없는 파일은 고쳐도 다시 검사하지 않으므로, 빌드나 테스트가 읽는 파일을 새 자리에 두면 `inputs`에도 더한다(`core/src/self-check.test.ts`가 확인한다).
 - 그래프 규칙은 Core 테스트에서 검증한다. CLI 동작이 바뀌면 임시 프로젝트에서 빌드된 `packages/cli/dist/index.js`와 `plugin/lib/msh.mjs`를 같은 인자로 실행해 비교한다.
